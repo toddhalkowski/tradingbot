@@ -13,6 +13,7 @@
     "test:dex": "npm --prefix backend run test:dex",
     "test:pipeline": "npm --prefix backend run test:pipeline",
     "wallets:discover-smart": "npm --prefix backend run wallets:discover-smart",
+    "wallets:evaluate-candidates": "npm --prefix backend run wallets:evaluate-candidates",
     "test:quicknode": "npm --prefix backend run test:quicknode",
     "test:quicknode-wallet": "npm --prefix backend run test:quicknode-wallet",
     "test:wallet-parser": "npm --prefix backend run test:wallet-parser",

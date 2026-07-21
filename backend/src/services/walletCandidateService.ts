@@ -41,7 +41,7 @@ export const walletCandidateService = {
 
   async evaluateStoredCandidates() {
     if (!quickNodeClient.isConfigured()) throw new Error("QuickNode RPC is not configured.");
-    const candidates = await walletCandidateRepository.list(env.maxCandidatesEvaluatedPerRun);
+    const candidates = await walletCandidateRepository.listForEvaluation(env.maxCandidatesEvaluatedPerRun);
     const { walletTrackingService } = await import("./walletTrackingService.js");
     const { walletRebalanceService } = await import("./walletRebalanceService.js");
     const { trackedWalletRepository } = await import("../db/repositories/trackedWalletRepository.js");

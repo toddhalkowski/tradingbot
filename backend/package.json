@@ -16,6 +16,7 @@
     "coins:ingest": "tsx scripts/ingest-coins.ts",
     "coins:cleanup": "tsx scripts/cleanup-coins.ts",
     "wallets:discover-smart": "tsx scripts/discover-smart-wallets.ts",
+    "wallets:evaluate-candidates": "tsx scripts/evaluate-wallet-candidates.ts",
     "test:telegram": "tsx scripts/test-telegram.ts",
     "test:dex": "tsx scripts/test-dex.ts",
     "test:pipeline": "tsx scripts/test-pipeline.ts",

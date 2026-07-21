@@ -52,6 +52,37 @@ export const walletCandidateRepository = {
     `;
   },
 
+  async listForEvaluation(limit = 20) {
+    return prisma.$queryRaw<WalletCandidateRecord[]>`
+      SELECT
+        wc.id,
+        wc.address,
+        wc.source,
+        wc.source_token_mint AS "sourceTokenMint",
+        wc.source_pair_address AS "sourcePairAddress",
+        wc.preliminary_score AS "preliminaryScore",
+        wc.evaluation_status AS "evaluationStatus",
+        wc.evaluation_error AS "evaluationError",
+        wc.rejection_reason AS "rejectionReason",
+        wc.evaluated_signature_count AS "evaluatedSignatureCount",
+        wc.meme_trade_count AS "memeTradeCount",
+        wc.parser_confidence_avg AS "parserConfidenceAvg",
+        wc.last_evaluated_at AS "lastEvaluatedAt",
+        wc.created_at AS "createdAt",
+        wc.updated_at AS "updatedAt"
+      FROM wallet_candidates wc
+      LEFT JOIN tracked_wallets tw ON tw.address = wc.address
+      WHERE tw.id IS NULL
+        AND wc.evaluation_status NOT IN ('QUALIFIED', 'REJECTED')
+      ORDER BY
+        (wc.source = 'solanatracker_trade_first_v2') DESC,
+        wc.preliminary_score DESC,
+        wc.meme_trade_count DESC,
+        wc.created_at DESC
+      LIMIT ${limit}
+    `;
+  },
+
   async create(input: { address: string; source?: string; sourceTokenMint?: string | null; sourcePairAddress?: string | null }) {
     const rows = await prisma.$queryRaw<WalletCandidateRecord[]>`
       INSERT INTO wallet_candidates (address, source, source_token_mint, source_pair_address)
