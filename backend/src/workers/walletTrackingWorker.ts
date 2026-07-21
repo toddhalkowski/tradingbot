@@ -21,7 +21,7 @@ async function pollActiveWallets() {
       });
 
       for (const signature of signatures.reverse()) {
-        await walletTrackingService.safeProcessSignature(wallet.id, signature.signature);
+        await walletTrackingService.safeProcessSignature(wallet.id, signature.signature, { evaluateBuyOpportunity: true });
       }
     }
   } catch (error) {
@@ -35,7 +35,7 @@ async function subscribeActiveWallets() {
     const wallets = await trackedWalletRepository.active();
     for (const wallet of wallets) {
       await walletSubscriptionOrchestrator.subscribe(wallet, (signature) => {
-        void walletTrackingService.safeProcessSignature(wallet.id, signature);
+        void walletTrackingService.safeProcessSignature(wallet.id, signature, { evaluateBuyOpportunity: true });
       });
     }
   } catch (error) {

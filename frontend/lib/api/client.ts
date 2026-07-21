@@ -369,6 +369,13 @@ export const api = {
       paperAutoBuyEnabled: false,
       paperAutoSellEnabled: false,
       openPositionsCount: 0,
+      readiness: {
+        completedTrades: 0,
+        targetCompletedTrades: 100,
+        progressPercent: 0,
+        eligibleForRealTradingReview: false,
+        message: "100 more completed paper trades required before real-trading review."
+      },
       account: {
         account: {
           totalEquityUsd: 250,

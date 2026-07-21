@@ -23,6 +23,7 @@ export const paperTradingService = {
       }
     })();
     const summary = await paperAccountService.summary();
+    const readinessTarget = config.readinessCompletedTrades;
     return {
       enabled: config.enabled,
       realTradingEnabled: config.realTradingEnabled,
@@ -30,6 +31,15 @@ export const paperTradingService = {
       paperAutoSellEnabled: config.autoSellEnabled,
       account: summary,
       openPositionsCount: summary.openPositionCount,
+      readiness: {
+        completedTrades: summary.closedPositionCount,
+        targetCompletedTrades: readinessTarget,
+        progressPercent: Math.min(100, Math.round((summary.closedPositionCount / readinessTarget) * 100)),
+        eligibleForRealTradingReview: summary.closedPositionCount >= readinessTarget,
+        message: summary.closedPositionCount >= readinessTarget
+          ? "Paper-trade sample target reached. Manual review is required; real trading remains disabled."
+          : `${readinessTarget - summary.closedPositionCount} more completed paper trades required before real-trading review.`
+      },
       safetyGuardStatus: guardStatus,
       currentConfig: config
     };

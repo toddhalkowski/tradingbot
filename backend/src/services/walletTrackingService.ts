@@ -13,7 +13,6 @@ import { walletTelegramAlertService } from "./walletTelegramAlertService.js";
 import { walletCandidateService } from "./walletCandidateService.js";
 import { walletEligibilityService } from "./walletEligibilityService.js";
 import { walletEventDedupe } from "../integrations/quicknode/quickNodeSubscriptions.js";
-import { paperPositionRepository } from "../db/repositories/paperPositionRepository.js";
 import { isValidSolanaAddress, normalizeSolanaAddress } from "../utils/solanaAddress.js";
 import { logger } from "../utils/logger.js";
 
@@ -106,7 +105,7 @@ export const walletTrackingService = {
     return walletSnapshotService.refresh(wallet.id, wallet.address);
   },
 
-  async processSignature(walletId: string, signature: string) {
+  async processSignature(walletId: string, signature: string, options: { evaluateBuyOpportunity?: boolean } = {}) {
     const wallet = await trackedWalletRepository.find(walletId);
     if (!wallet) throw new Error("Wallet not found.");
     const shouldSendWalletAlert = walletEligibilityService.canBeLiveTracked(wallet.trackingStatus, wallet.isBlacklisted);
@@ -123,6 +122,7 @@ export const walletTrackingService = {
     const transaction = await quickNodeClient.getTransaction(signature);
     const quicknodeFetchMs = Date.now() - fetchStartedAt;
     if (!transaction) throw new Error(`QuickNode returned no transaction for ${signature}.`);
+    if (transaction.meta?.err) throw new Error(`Verified transaction ${signature} failed on-chain.`);
 
     const { event, parseMs } = walletEventParser.measureParse(wallet.address, signature, transaction);
 
@@ -172,31 +172,20 @@ export const walletTrackingService = {
       eventTime: event.eventTime
     });
     if (
+      options.evaluateBuyOpportunity === true &&
+      env.enableBuyStrategy &&
       shouldSendWalletAlert &&
       event.eventType === "BUY" &&
       event.tokenMint &&
-      market?.pairAddress &&
-      market.priceUsd &&
-      event.amount &&
-      event.amount > 0
+      market?.pairAddress
     ) {
-      const notionalUsd = market.priceUsd * event.amount;
-      await paperPositionRepository.create({
-        sourceWallet: wallet.address,
-        tokenAddress: event.tokenMint,
-        pairAddress: market.pairAddress,
-        chainId: market.chainId,
-        dexId: market.dexId ?? null,
-        entryTs: event.eventTime ?? new Date(),
-        entryPriceUsd: market.priceUsd,
-        quantity: event.amount,
-        notionalUsd
-      }).catch((error) => {
-        logger.warn("[PAPER_POSITION_CREATE_FAILED]", {
+      const { buyStrategyService } = await import("./buyStrategy/buyStrategyService.js");
+      await buyStrategyService.evaluatePair(market, { persist: true }).catch((error) => {
+        logger.warn("[WALLET_BUY_EVALUATION_FAILED]", {
           wallet: wallet.address,
           tokenAddress: event.tokenMint,
           signature,
-          error: error instanceof Error ? error.message : "Unknown paper position error"
+          error: error instanceof Error ? error.message : "Unknown buy-strategy evaluation error"
         });
       });
     }
@@ -229,9 +218,9 @@ export const walletTrackingService = {
     return mapWalletEvent(savedEvent);
   },
 
-  async safeProcessSignature(walletId: string, signature: string) {
+  async safeProcessSignature(walletId: string, signature: string, options: { evaluateBuyOpportunity?: boolean } = {}) {
     try {
-      return await this.processSignature(walletId, signature);
+      return await this.processSignature(walletId, signature, options);
     } catch (error) {
       const wallet = await trackedWalletRepository.find(walletId).catch(() => undefined);
       await walletTrackingErrorRepository.create({

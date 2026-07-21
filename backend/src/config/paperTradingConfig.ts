@@ -25,6 +25,7 @@ export type PaperTradingConfig = {
   minLiquidityUsd: number;
   monitorIntervalSeconds: number;
   metricsIntervalMinutes: number;
+  readinessCompletedTrades: number;
   tp1Multiple: number;
   tp1SellPercent: number;
   tp2Multiple: number;
@@ -78,6 +79,7 @@ export function getPaperTradingConfig(): PaperTradingConfig {
     minLiquidityUsd: positive(env.paperMinLiquidityUsd, 10_000),
     monitorIntervalSeconds: Math.max(5, Math.floor(positive(env.paperPositionMonitorIntervalSeconds, 15))),
     metricsIntervalMinutes: Math.max(1, Math.floor(positive(env.paperMetricsIntervalMinutes, 5))),
+    readinessCompletedTrades: Math.max(100, Math.floor(positive(env.paperReadinessCompletedTrades, 100))),
     tp1Multiple: positive(env.paperTp1Multiple, 2),
     tp1SellPercent: Math.min(Math.max(positive(env.paperTp1SellPercent, 40), 1), 100),
     tp2Multiple: positive(env.paperTp2Multiple, 3),

@@ -40,7 +40,10 @@ function scoreWidth(value: number, kind: string) {
 }
 
 export default async function DecisionDebuggerPage() {
-  const debuggerData = await api.tradeDecisionDebugger();
+  const [debuggerData, paperStatus] = await Promise.all([
+    api.tradeDecisionDebugger(),
+    api.paperTradingStatus()
+  ]);
   const decisions = debuggerData.decisions;
 
   return (
@@ -58,6 +61,28 @@ export default async function DecisionDebuggerPage() {
           <StatusBadge label="Diagnostics only. No real trading." tone="amber" />
         </div>
       </section>
+
+      <GlassCard className="border-amber-300/20 bg-amber-400/5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-200/80">Paper validation readiness</p>
+            <h2 className="mt-2 text-xl font-semibold text-white">
+              {paperStatus.readiness.completedTrades} / {paperStatus.readiness.targetCompletedTrades} completed paper trades
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">{paperStatus.readiness.message}</p>
+          </div>
+          <div className="min-w-64">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Evidence collected</span>
+              <span>{paperStatus.readiness.progressPercent}%</span>
+            </div>
+            <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full rounded-full bg-amber-300" style={{ width: `${paperStatus.readiness.progressPercent}%` }} />
+            </div>
+            <p className="mt-2 text-xs text-amber-100/70">Real trading remains disabled even after this review threshold is reached.</p>
+          </div>
+        </div>
+      </GlassCard>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
         {[

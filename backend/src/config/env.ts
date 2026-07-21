@@ -82,6 +82,7 @@ export const env = {
   paperMinLiquidityUsd: Number(process.env.PAPER_MIN_LIQUIDITY_USD ?? process.env.MIN_LIQUIDITY_USD ?? 10_000),
   paperPositionMonitorIntervalSeconds: Number(process.env.PAPER_POSITION_MONITOR_INTERVAL_SECONDS ?? 15),
   paperMetricsIntervalMinutes: Number(process.env.PAPER_METRICS_INTERVAL_MINUTES ?? 5),
+  paperReadinessCompletedTrades: Math.max(100, Number(process.env.PAPER_READINESS_COMPLETED_TRADES ?? 100)),
   paperTp1Multiple: Number(process.env.PAPER_TP1_MULTIPLE ?? process.env.TAKE_PROFIT_1_MULTIPLE ?? 2),
   paperTp1SellPercent: Number(process.env.PAPER_TP1_SELL_PERCENT ?? process.env.TAKE_PROFIT_1_SELL_PERCENT ?? 40),
   paperTp2Multiple: Number(process.env.PAPER_TP2_MULTIPLE ?? process.env.TAKE_PROFIT_2_MULTIPLE ?? 3),
