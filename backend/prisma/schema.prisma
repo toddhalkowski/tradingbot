@@ -1,0 +1,1268 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TradeType {
+  BUY
+  SELL
+}
+
+enum NotificationType {
+  SMART_WALLET_BUY
+  SMART_WALLET_SELL
+  AI_RECOMMENDATION
+  WHALE_TRANSACTION
+  PORTFOLIO_ALERT
+  RISK_ALERT
+  SYSTEM
+}
+
+enum Recommendation {
+  STRONG_BUY
+  BUY
+  HOLD
+  WATCH
+  AVOID
+  SELL
+}
+
+model Coin {
+  id               String       @id @default(uuid()) @db.Uuid
+  name             String
+  symbol           String
+  contractAddress  String       @unique @map("contract_address")
+  chainId          String?      @map("chain_id")
+  dexId            String?      @map("dex_id")
+  pairAddress      String?      @unique @map("pair_address")
+  dexUrl           String?      @map("dex_url")
+  dataSource       String       @default("mock") @map("data_source")
+  priceNative      String?      @map("price_native")
+  price            Decimal      @default(0) @db.Decimal(24, 12)
+  marketCap        Decimal      @default(0) @map("market_cap") @db.Decimal(24, 2)
+  liquidity        Decimal      @default(0) @db.Decimal(24, 2)
+  volume24h        Decimal      @default(0) @map("volume_24h") @db.Decimal(24, 2)
+  change24h        Decimal      @default(0) @map("change_24h") @db.Decimal(12, 4)
+  holderCount      Int          @default(0) @map("holder_count")
+  smartWalletCount Int          @default(0) @map("smart_wallet_count")
+  riskLevel        String       @default("Medium") @map("risk_level")
+  boosts           Int          @default(0)
+  pairCreatedAt    DateTime?    @map("pair_created_at")
+  isTracked        Boolean      @default(false) @map("is_tracked")
+  isFavorite       Boolean      @default(false) @map("is_favorite")
+  isTrending       Boolean      @default(false) @map("is_trending")
+  isInPortfolio    Boolean      @default(false) @map("is_in_portfolio")
+  purchasedByTrackedWallet Boolean @default(false) @map("purchased_by_tracked_wallet")
+  isSpam           Boolean      @default(false) @map("is_spam")
+  trackingReasons  String[]     @default([]) @map("tracking_reasons")
+  lastActivityAt   DateTime     @default(now()) @map("last_activity_at")
+  lastIngestedAt   DateTime?    @map("last_ingested_at")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+  trades           Trade[]
+  portfolio        Portfolio[]
+  decisions        AiDecision[]
+  notifications    Notification[] @relation("CoinNotifications")
+  priceHistory     PriceHistory[]
+
+  @@index([symbol])
+  @@index([chainId])
+  @@index([marketCap])
+  @@index([volume24h])
+  @@index([riskLevel])
+  @@index([liquidity])
+  @@index([isTracked])
+  @@index([isFavorite])
+  @@index([isTrending])
+  @@index([isInPortfolio])
+  @@index([purchasedByTrackedWallet])
+  @@index([lastActivityAt])
+  @@index([lastIngestedAt])
+  @@map("coins")
+}
+
+model PriceHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  coinId    String   @map("coin_id") @db.Uuid
+  price     Decimal  @db.Decimal(24, 12)
+  liquidity Decimal  @default(0) @db.Decimal(24, 2)
+  marketCap Decimal  @default(0) @map("market_cap") @db.Decimal(24, 2)
+  volume24h Decimal  @default(0) @map("volume_24h") @db.Decimal(24, 2)
+  recordedAt DateTime @default(now()) @map("recorded_at")
+  coin      Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+
+  @@index([coinId])
+  @@index([recordedAt])
+  @@unique([coinId, recordedAt])
+  @@map("price_history")
+}
+
+model Token {
+  id           String    @id @default(uuid()) @db.Uuid
+  chainId      String    @map("chain_id")
+  tokenAddress String    @map("token_address")
+  name         String
+  symbol       String
+  imageUrl     String?   @map("image_url")
+  websiteUrl   String?   @map("website_url")
+  twitterUrl   String?   @map("twitter_url")
+  telegramUrl  String?   @map("telegram_url")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  pairs        DexPair[]
+  alerts       Alert[]
+
+  @@unique([chainId, tokenAddress])
+  @@index([symbol])
+  @@index([createdAt])
+  @@map("tokens")
+}
+
+model DexPair {
+  id              String   @id @default(uuid()) @db.Uuid
+  chainId         String   @map("chain_id")
+  pairAddress     String   @map("pair_address")
+  dexId           String?  @map("dex_id")
+  tokenId         String   @map("token_id") @db.Uuid
+  quoteTokenSymbol String? @map("quote_token_symbol")
+  priceUsd        Decimal? @map("price_usd") @db.Decimal(24, 12)
+  priceNative     String?  @map("price_native")
+  liquidityUsd    Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  liquidityBase   Decimal? @map("liquidity_base") @db.Decimal(30, 12)
+  liquidityQuote  Decimal? @map("liquidity_quote") @db.Decimal(30, 12)
+  fdv             Decimal? @db.Decimal(24, 2)
+  marketCap       Decimal? @map("market_cap") @db.Decimal(24, 2)
+  volume5m        Decimal? @default(0) @map("volume_5m") @db.Decimal(24, 2)
+  volume1h        Decimal? @default(0) @map("volume_1h") @db.Decimal(24, 2)
+  volume6h        Decimal? @default(0) @map("volume_6h") @db.Decimal(24, 2)
+  volume24h       Decimal? @default(0) @map("volume_24h") @db.Decimal(24, 2)
+  buys5m          Int?     @default(0) @map("buys_5m")
+  sells5m         Int?     @default(0) @map("sells_5m")
+  buys1h          Int?     @default(0) @map("buys_1h")
+  sells1h         Int?     @default(0) @map("sells_1h")
+  buys24h         Int?     @default(0) @map("buys_24h")
+  sells24h        Int?     @default(0) @map("sells_24h")
+  priceChange5m   Decimal? @default(0) @map("price_change_5m") @db.Decimal(12, 4)
+  priceChange1h   Decimal? @default(0) @map("price_change_1h") @db.Decimal(12, 4)
+  priceChange6h   Decimal? @default(0) @map("price_change_6h") @db.Decimal(12, 4)
+  priceChange24h  Decimal? @default(0) @map("price_change_24h") @db.Decimal(12, 4)
+  pairCreatedAt   DateTime? @map("pair_created_at")
+  dexScreenerUrl  String?   @map("dex_screener_url")
+  rawPayloadJson  Json?     @map("raw_payload_json")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  token           Token     @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  alerts          Alert[]
+
+  @@unique([chainId, pairAddress])
+  @@index([tokenId])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@map("dex_pairs")
+}
+
+model Alert {
+  id                String        @id @default(uuid()) @db.Uuid
+  tokenId           String        @map("token_id") @db.Uuid
+  pairId            String        @map("pair_id") @db.Uuid
+  alertType         String        @map("alert_type")
+  signalScore       Int           @map("signal_score")
+  recommendation    String
+  message           String
+  telegramMessageId String?       @map("telegram_message_id")
+  telegramChatId    String?       @map("telegram_chat_id")
+  sentAt            DateTime?     @map("sent_at")
+  status            String        @default("pending")
+  errorMessage      String?       @map("error_message")
+  retryCount        Int           @default(0) @map("retry_count")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  token             Token         @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  pair              DexPair       @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  metric            AlertMetric?
+
+  @@index([createdAt])
+  @@index([tokenId, alertType, createdAt])
+  @@index([status])
+  @@map("alerts")
+}
+
+model AlertMetric {
+  id                  String   @id @default(uuid()) @db.Uuid
+  alertId             String?  @unique @map("alert_id") @db.Uuid
+  tokenAddress        String   @map("token_address")
+  pairAddress         String   @map("pair_address")
+  enrichmentMs        Int      @default(0) @map("enrichment_ms")
+  scoringMs           Int      @default(0) @map("scoring_ms")
+  telegramMs          Int      @default(0) @map("telegram_ms")
+  dbSaveMs            Int      @default(0) @map("db_save_ms")
+  totalToTelegramMs   Int      @default(0) @map("total_to_telegram_ms")
+  totalPipelineMs     Int      @default(0) @map("total_pipeline_ms")
+  telegramFailed      Boolean  @default(false) @map("telegram_failed")
+  retryCount          Int      @default(0) @map("retry_count")
+  createdAt           DateTime @default(now()) @map("created_at")
+  alert               Alert?   @relation(fields: [alertId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([totalToTelegramMs])
+  @@map("alert_metrics")
+}
+
+model AlertRule {
+  id                 String   @id @default(uuid()) @db.Uuid
+  name               String   @unique
+  isEnabled          Boolean  @default(true) @map("is_enabled")
+  minLiquidityUsd    Decimal  @default(10000) @map("min_liquidity_usd") @db.Decimal(24, 2)
+  minVolume5mUsd     Decimal  @default(1000) @map("min_volume_5m_usd") @db.Decimal(24, 2)
+  minVolume1hUsd     Decimal  @default(5000) @map("min_volume_1h_usd") @db.Decimal(24, 2)
+  minMarketCapUsd    Decimal  @default(25000) @map("min_market_cap_usd") @db.Decimal(24, 2)
+  maxMarketCapUsd    Decimal  @default(50000000) @map("max_market_cap_usd") @db.Decimal(24, 2)
+  min5mTxns          Int      @default(10) @map("min_5m_txns")
+  minBuySellRatio    Decimal  @default(0.6) @map("min_buy_sell_ratio") @db.Decimal(8, 4)
+  cooldownMinutes    Int      @default(15) @map("cooldown_minutes")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("alert_rules")
+}
+
+model Wallet {
+  id              String         @id @default(uuid()) @db.Uuid
+  name            String
+  address         String         @unique
+  winRate         Decimal        @default(0) @map("win_rate") @db.Decimal(8, 4)
+  averageRoi      Decimal        @default(0) @map("average_roi") @db.Decimal(12, 4)
+  totalTrades     Int            @default(0) @map("total_trades")
+  currentHoldings Int            @default(0) @map("current_holdings")
+  lastTradeAt     DateTime?      @map("last_trade_at")
+  status          String         @default("Tracking")
+  confidenceScore Decimal        @default(0) @map("confidence_score") @db.Decimal(8, 4)
+  riskScore       Decimal        @default(0) @map("risk_score") @db.Decimal(8, 4)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  trades          Trade[]
+  decisions       AiDecision[]
+  notifications   Notification[] @relation("WalletNotifications")
+
+  @@index([status])
+  @@index([confidenceScore])
+  @@index([lastTradeAt])
+  @@map("wallets")
+}
+
+model Trade {
+  id         String    @id @default(uuid()) @db.Uuid
+  walletId   String    @map("wallet_id") @db.Uuid
+  coinId     String    @map("coin_id") @db.Uuid
+  type       TradeType
+  amount     Decimal   @db.Decimal(30, 12)
+  price      Decimal   @db.Decimal(24, 12)
+  valueUsd   Decimal   @map("value_usd") @db.Decimal(24, 2)
+  txHash     String?   @unique @map("tx_hash")
+  executedAt DateTime  @map("executed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  wallet     Wallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  coin       Coin      @relation(fields: [coinId], references: [id], onDelete: Cascade)
+
+  @@index([walletId])
+  @@index([coinId])
+  @@index([type])
+  @@index([executedAt])
+  @@map("trades")
+}
+
+model Portfolio {
+  id              String   @id @default(uuid()) @db.Uuid
+  coinId          String   @map("coin_id") @db.Uuid
+  amount          Decimal  @db.Decimal(30, 12)
+  averageBuyPrice Decimal  @map("average_buy_price") @db.Decimal(24, 12)
+  currentPrice    Decimal  @map("current_price") @db.Decimal(24, 12)
+  realizedPnl     Decimal  @default(0) @map("realized_pnl") @db.Decimal(24, 2)
+  unrealizedPnl   Decimal  @default(0) @map("unrealized_pnl") @db.Decimal(24, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  coin            Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+
+  @@index([coinId])
+  @@index([unrealizedPnl])
+  @@map("portfolio")
+}
+
+model Notification {
+  id              String           @id @default(uuid()) @db.Uuid
+  type            NotificationType
+  title           String
+  message         String
+  isRead          Boolean          @default(false) @map("is_read")
+  relatedWalletId String?          @map("related_wallet_id") @db.Uuid
+  relatedCoinId   String?          @map("related_coin_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at")
+  relatedWallet   Wallet?          @relation("WalletNotifications", fields: [relatedWalletId], references: [id], onDelete: SetNull)
+  relatedCoin     Coin?            @relation("CoinNotifications", fields: [relatedCoinId], references: [id], onDelete: SetNull)
+
+  @@index([isRead])
+  @@index([type])
+  @@index([relatedWalletId])
+  @@index([relatedCoinId])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model AiDecision {
+  id                  String         @id @default(uuid()) @db.Uuid
+  coinId              String         @map("coin_id") @db.Uuid
+  walletId            String?        @map("wallet_id") @db.Uuid
+  recommendation      Recommendation
+  confidenceScore     Decimal        @map("confidence_score") @db.Decimal(8, 4)
+  liquidityScore      Decimal        @map("liquidity_score") @db.Decimal(8, 4)
+  walletActivityScore Decimal        @map("wallet_activity_score") @db.Decimal(8, 4)
+  volumeScore         Decimal        @map("volume_score") @db.Decimal(8, 4)
+  holderGrowthScore   Decimal        @map("holder_growth_score") @db.Decimal(8, 4)
+  riskLevel           String         @map("risk_level")
+  explanation         String
+  createdAt           DateTime       @default(now()) @map("created_at")
+  coin                Coin           @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  wallet              Wallet?        @relation(fields: [walletId], references: [id], onDelete: SetNull)
+
+  @@index([coinId])
+  @@index([walletId])
+  @@index([recommendation])
+  @@index([confidenceScore])
+  @@index([createdAt])
+  @@map("ai_decisions")
+}
+
+model Settings {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @unique @map("user_id")
+  notificationsEnabled Boolean  @default(true) @map("notifications_enabled")
+  riskLevel            String   @default("Medium") @map("risk_level")
+  maxPositionSize      Decimal  @default(500) @map("max_position_size") @db.Decimal(24, 2)
+  autoTradingEnabled   Boolean  @default(false) @map("auto_trading_enabled")
+  paperTradingEnabled  Boolean  @default(true) @map("paper_trading_enabled")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@index([riskLevel])
+  @@map("settings")
+}
+
+model TrackedWallet {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  address         String   @unique
+  label           String?
+  isActive        Boolean  @default(true) @map("is_active")
+  trackingStatus  String   @default("pending") @map("tracking_status")
+  rank            Int?
+  walletScore     Int      @default(0) @map("wallet_score")
+  rankingLabel    String   @default("CANDIDATE") @map("ranking_label")
+  isManuallyPinned Boolean @default(false) @map("is_manually_pinned")
+  isBlacklisted   Boolean  @default(false) @map("is_blacklisted")
+  activeSubscription Boolean @default(false) @map("active_subscription")
+  lastRankedAt    DateTime? @map("last_ranked_at")
+  lastPromotedAt  DateTime? @map("last_promoted_at")
+  lastDemotedAt   DateTime? @map("last_demoted_at")
+  dataQualityScore Int     @default(0) @map("data_quality_score")
+  memeTradeCount  Int      @default(0) @map("meme_trade_count")
+  profitableTradeCount Int @default(0) @map("profitable_trade_count")
+  losingTradeCount Int    @default(0) @map("losing_trade_count")
+  estimatedRealizedPnl Decimal? @map("estimated_realized_pnl") @db.Decimal(24, 2)
+  estimatedUnrealizedPnl Decimal? @map("estimated_unrealized_pnl") @db.Decimal(24, 2)
+  estimatedAverageRoi Decimal? @map("estimated_average_roi") @db.Decimal(12, 4)
+  estimatedWinRate Decimal? @map("estimated_win_rate") @db.Decimal(8, 4)
+  rugExposureRatio Decimal? @map("rug_exposure_ratio") @db.Decimal(8, 4)
+  staleDays       Int?     @map("stale_days")
+  parserConfidenceAvg Int? @map("parser_confidence_avg")
+  lastSignature   String?  @map("last_signature")
+  lastBackfilledAt DateTime? @map("last_backfilled_at")
+  lastSeenAt      DateTime? @map("last_seen_at")
+  solBalance      Decimal? @map("sol_balance") @db.Decimal(30, 12)
+  totalTrades     Int      @default(0) @map("total_trades")
+  winRate         Decimal? @map("win_rate") @db.Decimal(8, 4)
+  averageRoi      Decimal? @map("average_roi") @db.Decimal(12, 4)
+  realizedPnl     Decimal? @map("realized_pnl") @db.Decimal(24, 2)
+  unrealizedPnl   Decimal? @map("unrealized_pnl") @db.Decimal(24, 2)
+  confidenceScore Int?     @map("confidence_score")
+  riskScore       Int?     @map("risk_score")
+  rejectionReason String?  @map("rejection_reason")
+  notes           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive])
+  @@index([trackingStatus])
+  @@index([walletScore])
+  @@index([rank])
+  @@index([activeSubscription])
+  @@index([lastSeenAt])
+  @@map("tracked_wallets")
+}
+
+model WalletCandidate {
+  id                      String   @id @default(uuid()) @db.Uuid
+  address                 String   @unique
+  source                  String   @default("manual")
+  sourceTokenMint          String?  @map("source_token_mint")
+  sourcePairAddress        String?  @map("source_pair_address")
+  preliminaryScore         Int      @default(0) @map("preliminary_score")
+  evaluationStatus         String   @default("NEW") @map("evaluation_status")
+  evaluationError          String?  @map("evaluation_error")
+  rejectionReason          String?  @map("rejection_reason")
+  evaluatedSignatureCount  Int      @default(0) @map("evaluated_signature_count")
+  memeTradeCount           Int      @default(0) @map("meme_trade_count")
+  parserConfidenceAvg      Int?     @map("parser_confidence_avg")
+  lastEvaluatedAt          DateTime? @map("last_evaluated_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@index([preliminaryScore])
+  @@index([evaluationStatus])
+  @@map("wallet_candidates")
+}
+
+model WalletRankingSnapshot {
+  id             String   @id @default(uuid()) @db.Uuid
+  walletId       String?  @map("wallet_id") @db.Uuid
+  address        String
+  rank           Int?
+  walletScore    Int      @map("wallet_score")
+  rankingLabel   String   @map("ranking_label")
+  trackingStatus String   @map("tracking_status")
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([walletId])
+  @@index([rank])
+  @@map("wallet_ranking_snapshots")
+}
+
+model WalletRankingRun {
+  id                String   @id @default(uuid()) @db.Uuid
+  startedAt         DateTime @default(now()) @map("started_at")
+  finishedAt        DateTime? @map("finished_at")
+  evaluatedWallets  Int      @default(0) @map("evaluated_wallets")
+  qualifiedWallets  Int      @default(0) @map("qualified_wallets")
+  rejectedWallets   Int      @default(0) @map("rejected_wallets")
+  promotedWallets   Int      @default(0) @map("promoted_wallets")
+  demotedWallets    Int      @default(0) @map("demoted_wallets")
+  activeWalletCount Int      @default(0) @map("active_wallet_count")
+  targetWalletCount Int      @default(20) @map("target_wallet_count")
+  maxWalletCount    Int      @default(50) @map("max_wallet_count")
+  errorCount        Int      @default(0) @map("error_count")
+  status            String   @default("running")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("wallet_ranking_runs")
+}
+
+model WalletTokenBalance {
+  id            String   @id @default(uuid()) @db.Uuid
+  walletId      String   @map("wallet_id") @db.Uuid
+  tokenMint     String   @map("token_mint")
+  tokenSymbol   String?  @map("token_symbol")
+  tokenName     String?  @map("token_name")
+  amount        Decimal? @db.Decimal(40, 12)
+  decimals      Int?
+  uiAmount      Decimal? @map("ui_amount") @db.Decimal(40, 12)
+  priceUsd      Decimal? @map("price_usd") @db.Decimal(24, 12)
+  valueUsd      Decimal? @map("value_usd") @db.Decimal(24, 2)
+  lastUpdatedAt DateTime @default(now()) @map("last_updated_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([walletId, tokenMint])
+  @@index([walletId])
+  @@index([tokenMint])
+  @@map("wallet_token_balances")
+}
+
+model WalletTransaction {
+  id                 String   @id @default(uuid()) @db.Uuid
+  walletId           String   @map("wallet_id") @db.Uuid
+  signature          String   @unique
+  slot               BigInt?
+  blockTime          DateTime? @map("block_time")
+  feeLamports        BigInt?  @map("fee_lamports")
+  status             String   @default("unknown")
+  rawTransactionJson Json?    @map("raw_transaction_json")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([walletId])
+  @@index([blockTime])
+  @@map("wallet_transactions")
+}
+
+model WalletEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  walletId         String   @map("wallet_id") @db.Uuid
+  transactionId    String?  @map("transaction_id") @db.Uuid
+  eventType        String   @map("event_type")
+  tokenMint        String?  @map("token_mint")
+  tokenSymbol      String?  @map("token_symbol")
+  tokenName        String?  @map("token_name")
+  amount           Decimal? @db.Decimal(40, 12)
+  priceUsd         Decimal? @map("price_usd") @db.Decimal(24, 12)
+  valueUsd         Decimal? @map("value_usd") @db.Decimal(24, 2)
+  solChange        Decimal? @map("sol_change") @db.Decimal(30, 12)
+  quoteToken       String?  @map("quote_token")
+  parserConfidence Int      @default(0) @map("parser_confidence")
+  dexScreenerUrl   String?  @map("dex_screener_url")
+  pairAddress      String?  @map("pair_address")
+  marketCap        Decimal? @map("market_cap") @db.Decimal(24, 2)
+  liquidityUsd     Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  volume24h        Decimal? @map("volume_24h") @db.Decimal(24, 2)
+  eventTime        DateTime? @map("event_time")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([walletId])
+  @@index([tokenMint])
+  @@index([eventType])
+  @@index([eventTime])
+  @@map("wallet_events")
+}
+
+model WalletTrackingMetric {
+  id                  String   @id @default(uuid()) @db.Uuid
+  walletId            String?  @map("wallet_id") @db.Uuid
+  eventSignature      String?  @map("event_signature")
+  quicknodeFetchMs    Int      @default(0) @map("quicknode_fetch_ms")
+  parseMs             Int      @default(0) @map("parse_ms")
+  dexEnrichmentMs     Int      @default(0) @map("dex_enrichment_ms")
+  telegramMs          Int      @default(0) @map("telegram_ms")
+  dbSaveMs            Int      @default(0) @map("db_save_ms")
+  totalPipelineMs     Int      @default(0) @map("total_pipeline_ms")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@index([walletId])
+  @@index([createdAt])
+  @@map("wallet_tracking_metrics")
+}
+
+model WalletTrackingError {
+  id           String   @id @default(uuid()) @db.Uuid
+  walletId     String?  @map("wallet_id") @db.Uuid
+  address      String?
+  signature    String?
+  source       String
+  errorCode    String?  @map("error_code")
+  errorMessage String   @map("error_message")
+  rawErrorJson Json?    @map("raw_error_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([walletId])
+  @@index([address])
+  @@index([source])
+  @@index([createdAt])
+  @@map("wallet_tracking_errors")
+}
+
+model PaperPosition {
+  id                 String   @id @default(uuid()) @db.Uuid
+  paperAccountId     String?  @map("paper_account_id") @db.Uuid
+  buySignalId        String?  @map("buy_signal_id") @db.Uuid
+  sourceWallet       String   @map("source_wallet")
+  tokenAddress       String   @map("token_address")
+  pairAddress        String   @map("pair_address")
+  tokenName          String?  @map("token_name")
+  tokenSymbol        String?  @map("token_symbol")
+  dexScreenerUrl     String?  @map("dex_screener_url")
+  chainId            String   @default("solana") @map("chain_id")
+  dexId              String?  @map("dex_id")
+  entryTs            DateTime @map("entry_ts")
+  entryPriceUsd      Decimal  @map("entry_price_usd") @db.Decimal(24, 12)
+  averageEntryPriceUsd Decimal? @map("average_entry_price_usd") @db.Decimal(24, 12)
+  currentPriceUsd    Decimal? @map("current_price_usd") @db.Decimal(24, 12)
+  quantity           Decimal  @db.Decimal(40, 12)
+  notionalUsd        Decimal  @map("notional_usd") @db.Decimal(24, 2)
+  initialPositionSizeUsd Decimal? @map("initial_position_size_usd") @db.Decimal(24, 2)
+  remainingPositionSizeUsd Decimal? @map("remaining_position_size_usd") @db.Decimal(24, 2)
+  initialTokenAmount Decimal? @map("initial_token_amount") @db.Decimal(40, 12)
+  remainingTokenAmount Decimal? @map("remaining_token_amount") @db.Decimal(40, 12)
+  status             String   @default("OPEN")
+  tp1Hit             Boolean  @default(false) @map("tp1_hit")
+  peakPriceUsd       Decimal? @map("peak_price_usd") @db.Decimal(24, 12)
+  peakLiquidityUsd   Decimal? @map("peak_liquidity_usd") @db.Decimal(24, 2)
+  exitTs             DateTime? @map("exit_ts")
+  exitPriceUsd       Decimal? @map("exit_price_usd") @db.Decimal(24, 12)
+  realizedPnlUsd     Decimal? @map("realized_pnl_usd") @db.Decimal(24, 2)
+  realizedReturnPct  Decimal? @map("realized_return_pct") @db.Decimal(12, 4)
+  unrealizedPnlUsd   Decimal  @default(0) @map("unrealized_pnl_usd") @db.Decimal(24, 2)
+  unrealizedPnlPercent Decimal @default(0) @map("unrealized_pnl_percent") @db.Decimal(12, 4)
+  maxPriceUsd        Decimal? @map("max_price_usd") @db.Decimal(24, 12)
+  minPriceUsd        Decimal? @map("min_price_usd") @db.Decimal(24, 12)
+  maxGainPercent     Decimal  @default(0) @map("max_gain_percent") @db.Decimal(12, 4)
+  maxDrawdownPercent Decimal  @default(0) @map("max_drawdown_percent") @db.Decimal(12, 4)
+  entryMarketCap     Decimal? @map("entry_market_cap") @db.Decimal(24, 2)
+  entryLiquidityUsd  Decimal? @map("entry_liquidity_usd") @db.Decimal(24, 2)
+  entryVolume1h      Decimal? @map("entry_volume_1h") @db.Decimal(24, 2)
+  currentMarketCap   Decimal? @map("current_market_cap") @db.Decimal(24, 2)
+  currentLiquidityUsd Decimal? @map("current_liquidity_usd") @db.Decimal(24, 2)
+  currentVolume1h    Decimal? @map("current_volume_1h") @db.Decimal(24, 2)
+  openedAt           DateTime? @map("opened_at")
+  lastCheckedAt      DateTime? @map("last_checked_at")
+  closedAt           DateTime? @map("closed_at")
+  exitReason         String?  @map("exit_reason")
+  ruleVersion        String   @default("HYBRID_MEME_MICRO_POSITION_EXIT_V1") @map("rule_version")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  sellSignals        SellSignalEvent[]
+  paperAccount       PaperAccount? @relation(fields: [paperAccountId], references: [id], onDelete: SetNull)
+  buySignal          BuySignal? @relation(fields: [buySignalId], references: [id], onDelete: SetNull)
+  paperOrders        PaperOrder[]
+  paperFills         PaperFill[]
+  paperSellPlan      PaperSellPlan?
+  paperTradeEvents   PaperTradeEvent[]
+
+  @@index([status])
+  @@index([tokenAddress])
+  @@index([pairAddress])
+  @@index([sourceWallet])
+  @@index([entryTs])
+  @@index([paperAccountId])
+  @@index([buySignalId])
+  @@index([openedAt])
+  @@map("paper_positions")
+}
+
+model PairMetricSnapshot {
+  id                String   @id @default(uuid()) @db.Uuid
+  tokenAddress      String   @map("token_address")
+  pairAddress       String   @map("pair_address")
+  chainId           String   @default("solana") @map("chain_id")
+  dexId             String?  @map("dex_id")
+  priceUsd          Decimal  @map("price_usd") @db.Decimal(24, 12)
+  liquidityUsd      Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  marketCap         Decimal? @map("market_cap") @db.Decimal(24, 2)
+  fdv               Decimal? @db.Decimal(24, 2)
+  pairCreatedAt     DateTime? @map("pair_created_at")
+  volume5m          Decimal  @default(0) @map("volume_5m") @db.Decimal(24, 2)
+  volume1h          Decimal  @default(0) @map("volume_1h") @db.Decimal(24, 2)
+  volume6h          Decimal  @default(0) @map("volume_6h") @db.Decimal(24, 2)
+  volume24h         Decimal  @default(0) @map("volume_24h") @db.Decimal(24, 2)
+  buys5m            Int      @default(0) @map("buys_5m")
+  sells5m           Int      @default(0) @map("sells_5m")
+  buys1h            Int      @default(0) @map("buys_1h")
+  sells1h           Int      @default(0) @map("sells_1h")
+  priceChange5m     Decimal  @default(0) @map("price_change_5m") @db.Decimal(12, 4)
+  priceChange1h     Decimal  @default(0) @map("price_change_1h") @db.Decimal(12, 4)
+  priceChange6h     Decimal  @default(0) @map("price_change_6h") @db.Decimal(12, 4)
+  priceChange24h    Decimal  @default(0) @map("price_change_24h") @db.Decimal(12, 4)
+  smartWalletBuys5m Int      @default(0) @map("smart_wallet_buys_5m")
+  smartWalletSells5m Int     @default(0) @map("smart_wallet_sells_5m")
+  observedAt        DateTime @default(now()) @map("observed_at")
+  rawPayloadJson    Json?    @map("raw_payload_json")
+
+  @@index([tokenAddress])
+  @@index([pairAddress])
+  @@index([observedAt])
+  @@index([tokenAddress, observedAt])
+  @@map("pair_metric_snapshots")
+}
+
+model SellSignalEvent {
+  id                    String   @id @default(uuid()) @db.Uuid
+  paperPositionId       String   @map("paper_position_id") @db.Uuid
+  tokenAddress          String?  @map("token_address")
+  pairAddress           String?  @map("pair_address")
+  evaluatedAt           DateTime @default(now()) @map("evaluated_at")
+  signalType            String   @map("signal_type")
+  action                String
+  confidence            Decimal  @db.Decimal(8, 4)
+  reasonJson            Json     @map("reason_json")
+  suggestedExitPct      Decimal? @map("suggested_exit_pct") @db.Decimal(8, 4)
+  priceUsd              Decimal? @map("price_usd") @db.Decimal(24, 12)
+  liquidityUsd          Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  walletSellClusterCount Int     @default(0) @map("wallet_sell_cluster_count")
+  simulatedFillPriceUsd Decimal? @map("simulated_fill_price_usd") @db.Decimal(24, 12)
+  expectedSlippageBps   Int      @default(0) @map("expected_slippage_bps")
+  ruleVersion           String   @map("rule_version")
+  latencyMs             Int      @default(0) @map("latency_ms")
+  createdAt             DateTime @default(now()) @map("created_at")
+  paperPosition         PaperPosition @relation(fields: [paperPositionId], references: [id], onDelete: Cascade)
+
+  @@index([paperPositionId])
+  @@index([signalType])
+  @@index([action])
+  @@index([createdAt])
+  @@map("sell_signal_events")
+}
+
+model BacktestRun {
+  id                    String   @id @default(uuid()) @db.Uuid
+  strategyVersion        String  @map("strategy_version")
+  ruleVersion            String? @map("rule_version")
+  startedAt              DateTime? @map("started_at")
+  datasetRangeStart      DateTime? @map("dataset_range_start")
+  datasetRangeEnd        DateTime? @map("dataset_range_end")
+  positionCount          Int     @default(0) @map("position_count")
+  tradesEvaluated        Int     @default(0) @map("trades_evaluated")
+  avgReturnPct           Decimal? @map("avg_return_pct") @db.Decimal(12, 4)
+  averageReturnPct       Decimal? @map("average_return_pct") @db.Decimal(12, 4)
+  medianReturnPct        Decimal? @map("median_return_pct") @db.Decimal(12, 4)
+  maxDrawdownPct         Decimal? @map("max_drawdown_pct") @db.Decimal(12, 4)
+  avgTimeToExitMinutes   Decimal? @map("avg_time_to_exit_minutes") @db.Decimal(12, 4)
+  avgSlippageBps         Decimal? @map("avg_slippage_bps") @db.Decimal(12, 4)
+  realizedPnlUsd         Decimal? @map("realized_pnl_usd") @db.Decimal(24, 2)
+  opportunityCostAvgPct  Decimal? @map("opportunity_cost_avg_pct") @db.Decimal(12, 4)
+  winRate                Decimal? @map("win_rate") @db.Decimal(8, 4)
+  reportJson             Json?   @map("report_json")
+  status                 String  @default("queued")
+  errorMessage           String? @map("error_message")
+  createdAt              DateTime @default(now()) @map("created_at")
+  finishedAt             DateTime? @map("finished_at")
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("backtest_runs")
+}
+
+model BuySignal {
+  id                              String   @id @default(uuid()) @db.Uuid
+  chainId                         String   @default("solana") @map("chain_id")
+  tokenAddress                    String   @map("token_address")
+  pairAddress                     String   @map("pair_address")
+  tokenName                       String?  @map("token_name")
+  tokenSymbol                     String?  @map("token_symbol")
+  dexId                           String?  @map("dex_id")
+  dexScreenerUrl                  String?  @map("dex_screener_url")
+  signalType                      String   @default("BUY_SIGNAL") @map("signal_type")
+  recommendation                  String
+  buyScore                        Int      @default(0) @map("buy_score")
+  riskLevel                       String   @default("high") @map("risk_level")
+  setupType                       String   @default("NONE") @map("setup_type")
+  suggestedPositionUsd            Decimal? @map("suggested_position_usd") @db.Decimal(24, 2)
+  status                          String   @default("preview")
+  rejectionReason                 String?  @map("rejection_reason")
+  priceUsd                        Decimal? @map("price_usd") @db.Decimal(24, 12)
+  marketCap                       Decimal? @map("market_cap") @db.Decimal(24, 2)
+  fdv                             Decimal? @db.Decimal(24, 2)
+  liquidityUsd                    Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  volume5m                        Decimal? @map("volume_5m") @db.Decimal(24, 2)
+  volume1h                        Decimal? @map("volume_1h") @db.Decimal(24, 2)
+  volume6h                        Decimal? @map("volume_6h") @db.Decimal(24, 2)
+  volume24h                       Decimal? @map("volume_24h") @db.Decimal(24, 2)
+  buys5m                          Int?     @map("buys_5m")
+  sells5m                         Int?     @map("sells_5m")
+  buys1h                          Int?     @map("buys_1h")
+  sells1h                         Int?     @map("sells_1h")
+  priceChange5m                   Decimal? @map("price_change_5m") @db.Decimal(12, 4)
+  priceChange1h                   Decimal? @map("price_change_1h") @db.Decimal(12, 4)
+  priceChange6h                   Decimal? @map("price_change_6h") @db.Decimal(12, 4)
+  priceChange24h                  Decimal? @map("price_change_24h") @db.Decimal(12, 4)
+  pairCreatedAt                   DateTime? @map("pair_created_at")
+  pairAgeMinutes                  Int?     @map("pair_age_minutes")
+  smartWalletBuys15m              Int      @default(0) @map("smart_wallet_buys_15m")
+  smartWalletBuys30m              Int      @default(0) @map("smart_wallet_buys_30m")
+  smartWalletBuys2h               Int      @default(0) @map("smart_wallet_buys_2h")
+  smartWalletSells30m             Int      @default(0) @map("smart_wallet_sells_30m")
+  smartWalletSells2h              Int      @default(0) @map("smart_wallet_sells_2h")
+  smartWalletNetFlowUsd           Decimal  @default(0) @map("smart_wallet_net_flow_usd") @db.Decimal(24, 2)
+  averageSmartWalletScore         Decimal? @map("average_smart_wallet_score") @db.Decimal(8, 4)
+  highestSmartWalletScore         Int?     @map("highest_smart_wallet_score")
+  smartWalletConfirmationLevel    String   @default("none") @map("smart_wallet_confirmation_level")
+  marketCapScore                  Int      @default(0) @map("market_cap_score")
+  liquidityScore                  Int      @default(0) @map("liquidity_score")
+  volumeScore                     Int      @default(0) @map("volume_score")
+  transactionScore                Int      @default(0) @map("transaction_score")
+  momentumScore                   Int      @default(0) @map("momentum_score")
+  pairAgeScore                    Int      @default(0) @map("pair_age_score")
+  smartWalletScore                Int      @default(0) @map("smart_wallet_score")
+  dataQualityScore                Int      @default(0) @map("data_quality_score")
+  riskPenalty                     Int      @default(0) @map("risk_penalty")
+  plannedStopLossPercent          Decimal  @default(-30) @map("planned_stop_loss_percent") @db.Decimal(8, 4)
+  plannedTakeProfit1Percent       Decimal  @default(100) @map("planned_take_profit_1_percent") @db.Decimal(8, 4)
+  plannedTakeProfit1SizePercent   Decimal  @default(40) @map("planned_take_profit_1_size_percent") @db.Decimal(8, 4)
+  plannedTakeProfit2Percent       Decimal  @default(200) @map("planned_take_profit_2_percent") @db.Decimal(8, 4)
+  plannedTakeProfit2SizePercent   Decimal  @default(30) @map("planned_take_profit_2_size_percent") @db.Decimal(8, 4)
+  plannedTakeProfit3Percent       Decimal  @default(400) @map("planned_take_profit_3_percent") @db.Decimal(8, 4)
+  plannedTakeProfit3SizePercent   Decimal  @default(20) @map("planned_take_profit_3_size_percent") @db.Decimal(8, 4)
+  plannedMoonbagPercent           Decimal  @default(10) @map("planned_moonbag_percent") @db.Decimal(8, 4)
+  createdAt                       DateTime @default(now()) @map("created_at")
+  updatedAt                       DateTime @updatedAt @map("updated_at")
+  paperTradeStatus                String   @default("NOT_PROCESSED") @map("paper_trade_status")
+  paperPositionId                 String?  @map("paper_position_id") @db.Uuid
+  paperProcessedAt                DateTime? @map("paper_processed_at")
+  reasons                         BuySignalReason[]
+  paperTrades                     PaperTrade[]
+  paperPositions                  PaperPosition[]
+  paperOrders                     PaperOrder[]
+
+  @@index([createdAt])
+  @@index([tokenAddress])
+  @@index([pairAddress])
+  @@index([recommendation])
+  @@index([buyScore])
+  @@index([paperTradeStatus])
+  @@index([paperPositionId])
+  @@map("buy_signals")
+}
+
+model BuySignalReason {
+  id          String   @id @default(uuid()) @db.Uuid
+  buySignalId String   @map("buy_signal_id") @db.Uuid
+  reasonType  String   @map("reason_type")
+  severity    String
+  message     String
+  createdAt   DateTime @default(now()) @map("created_at")
+  buySignal   BuySignal @relation(fields: [buySignalId], references: [id], onDelete: Cascade)
+
+  @@index([buySignalId])
+  @@map("buy_signal_reasons")
+}
+
+model BuyStrategyRun {
+  id               String   @id @default(uuid()) @db.Uuid
+  startedAt        DateTime @default(now()) @map("started_at")
+  finishedAt       DateTime? @map("finished_at")
+  evaluatedTokens  Int      @default(0) @map("evaluated_tokens")
+  buyNowCount      Int      @default(0) @map("buy_now_count")
+  strongWatchCount Int      @default(0) @map("strong_watch_count")
+  watchCount       Int      @default(0) @map("watch_count")
+  rejectedCount    Int      @default(0) @map("rejected_count")
+  errorCount       Int      @default(0) @map("error_count")
+  averageScore     Decimal? @map("average_score") @db.Decimal(8, 4)
+  status           String   @default("running")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("buy_strategy_runs")
+}
+
+model PaperTrade {
+  id                    String   @id @default(uuid()) @db.Uuid
+  buySignalId           String?  @map("buy_signal_id") @db.Uuid
+  tokenAddress          String   @map("token_address")
+  pairAddress           String   @map("pair_address")
+  entryPrice            Decimal  @map("entry_price") @db.Decimal(24, 12)
+  entryMarketCap        Decimal? @map("entry_market_cap") @db.Decimal(24, 2)
+  entryLiquidity        Decimal? @map("entry_liquidity") @db.Decimal(24, 2)
+  entryTime             DateTime @default(now()) @map("entry_time")
+  positionSizeUsd       Decimal  @map("position_size_usd") @db.Decimal(24, 2)
+  status                String   @default("OPEN")
+  currentPrice          Decimal? @map("current_price") @db.Decimal(24, 12)
+  currentValueUsd       Decimal? @map("current_value_usd") @db.Decimal(24, 2)
+  maxPriceAfterEntry    Decimal? @map("max_price_after_entry") @db.Decimal(24, 12)
+  maxGainMultiple       Decimal? @map("max_gain_multiple") @db.Decimal(12, 4)
+  maxDrawdownPercent    Decimal? @map("max_drawdown_percent") @db.Decimal(12, 4)
+  hit2xAt               DateTime? @map("hit_2x_at")
+  hit3xAt               DateTime? @map("hit_3x_at")
+  hit5xAt               DateTime? @map("hit_5x_at")
+  stoppedOutAt          DateTime? @map("stopped_out_at")
+  exitedAt              DateTime? @map("exited_at")
+  exitReason            String?  @map("exit_reason")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  buySignal             BuySignal? @relation(fields: [buySignalId], references: [id], onDelete: SetNull)
+
+  @@index([buySignalId])
+  @@index([tokenAddress])
+  @@index([status])
+  @@map("paper_trades")
+}
+
+model PaperAccount {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @default("Default Paper Account")
+  startingBalanceUsd  Decimal  @default(250) @map("starting_balance_usd") @db.Decimal(24, 2)
+  cashBalanceUsd      Decimal  @default(250) @map("cash_balance_usd") @db.Decimal(24, 2)
+  openPositionValueUsd Decimal @default(0) @map("open_position_value_usd") @db.Decimal(24, 2)
+  realizedPnlUsd      Decimal  @default(0) @map("realized_pnl_usd") @db.Decimal(24, 2)
+  unrealizedPnlUsd    Decimal  @default(0) @map("unrealized_pnl_usd") @db.Decimal(24, 2)
+  totalEquityUsd      Decimal  @default(250) @map("total_equity_usd") @db.Decimal(24, 2)
+  maxOpenPositions    Int      @default(5) @map("max_open_positions")
+  maxPositionSizeUsd  Decimal  @default(20) @map("max_position_size_usd") @db.Decimal(24, 2)
+  maxDailyBuys        Int      @default(5) @map("max_daily_buys")
+  maxDailyLossUsd     Decimal  @default(30) @map("max_daily_loss_usd") @db.Decimal(24, 2)
+  maxTotalExposureUsd Decimal  @default(100) @map("max_total_exposure_usd") @db.Decimal(24, 2)
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  positions           PaperPosition[]
+  orders              PaperOrder[]
+  metrics             PaperTradeMetric[]
+
+  @@map("paper_accounts")
+}
+
+model PaperOrder {
+  id                    String   @id @default(uuid()) @db.Uuid
+  paperAccountId        String   @map("paper_account_id") @db.Uuid
+  buySignalId           String?  @map("buy_signal_id") @db.Uuid
+  positionId            String?  @map("position_id") @db.Uuid
+  chainId               String   @default("solana") @map("chain_id")
+  tokenAddress          String   @map("token_address")
+  pairAddress           String   @map("pair_address")
+  tokenName             String?  @map("token_name")
+  tokenSymbol           String?  @map("token_symbol")
+  side                  String
+  orderType             String   @default("PAPER_MARKET") @map("order_type")
+  status                String   @default("PENDING")
+  requestedSizeUsd      Decimal? @map("requested_size_usd") @db.Decimal(24, 2)
+  requestedTokenAmount  Decimal? @map("requested_token_amount") @db.Decimal(40, 12)
+  marketPriceUsd        Decimal? @map("market_price_usd") @db.Decimal(24, 12)
+  simulatedFillPriceUsd Decimal? @map("simulated_fill_price_usd") @db.Decimal(24, 12)
+  simulatedSlippageBps  Int      @default(0) @map("simulated_slippage_bps")
+  simulatedFeeUsd       Decimal? @map("simulated_fee_usd") @db.Decimal(24, 2)
+  filledSizeUsd         Decimal? @map("filled_size_usd") @db.Decimal(24, 2)
+  filledTokenAmount     Decimal? @map("filled_token_amount") @db.Decimal(40, 12)
+  rejectionReason       String?  @map("rejection_reason")
+  strategyReason        String?  @map("strategy_reason")
+  createdAt             DateTime @default(now()) @map("created_at")
+  filledAt              DateTime? @map("filled_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  paperAccount          PaperAccount @relation(fields: [paperAccountId], references: [id], onDelete: Cascade)
+  buySignal             BuySignal? @relation(fields: [buySignalId], references: [id], onDelete: SetNull)
+  position              PaperPosition? @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  fills                 PaperFill[]
+  events                PaperTradeEvent[]
+
+  @@index([status])
+  @@index([tokenAddress])
+  @@index([createdAt])
+  @@index([positionId])
+  @@map("paper_orders")
+}
+
+model PaperFill {
+  id                String   @id @default(uuid()) @db.Uuid
+  paperOrderId      String   @map("paper_order_id") @db.Uuid
+  paperPositionId   String?  @map("paper_position_id") @db.Uuid
+  side              String
+  fillPriceUsd      Decimal  @map("fill_price_usd") @db.Decimal(24, 12)
+  fillSizeUsd       Decimal  @map("fill_size_usd") @db.Decimal(24, 2)
+  fillTokenAmount   Decimal  @map("fill_token_amount") @db.Decimal(40, 12)
+  feeUsd            Decimal  @default(0) @map("fee_usd") @db.Decimal(24, 2)
+  slippageBps       Int      @default(0) @map("slippage_bps")
+  marketPriceUsd    Decimal  @map("market_price_usd") @db.Decimal(24, 12)
+  marketSnapshotJson Json?   @map("market_snapshot_json")
+  filledAt          DateTime @default(now()) @map("filled_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  paperOrder        PaperOrder @relation(fields: [paperOrderId], references: [id], onDelete: Cascade)
+  paperPosition     PaperPosition? @relation(fields: [paperPositionId], references: [id], onDelete: SetNull)
+
+  @@index([paperPositionId])
+  @@map("paper_fills")
+}
+
+model PaperSellPlan {
+  id                             String   @id @default(uuid()) @db.Uuid
+  paperPositionId                String   @unique @map("paper_position_id") @db.Uuid
+  stopLossPercent                Decimal  @default(-30) @map("stop_loss_percent") @db.Decimal(8, 4)
+  emergencyStopPercent           Decimal  @default(-45) @map("emergency_stop_percent") @db.Decimal(8, 4)
+  trailingStopActive             Boolean  @default(false) @map("trailing_stop_active")
+  trailingStopActivationPercent  Decimal  @default(100) @map("trailing_stop_activation_percent") @db.Decimal(8, 4)
+  trailingStopDistancePercent    Decimal  @default(35) @map("trailing_stop_distance_percent") @db.Decimal(8, 4)
+  takeProfit1Multiple            Decimal  @default(2) @map("take_profit_1_multiple") @db.Decimal(8, 4)
+  takeProfit1SellPercent         Decimal  @default(40) @map("take_profit_1_sell_percent") @db.Decimal(8, 4)
+  takeProfit1Hit                 Boolean  @default(false) @map("take_profit_1_hit")
+  takeProfit1HitAt               DateTime? @map("take_profit_1_hit_at")
+  takeProfit2Multiple            Decimal  @default(3) @map("take_profit_2_multiple") @db.Decimal(8, 4)
+  takeProfit2SellPercent         Decimal  @default(30) @map("take_profit_2_sell_percent") @db.Decimal(8, 4)
+  takeProfit2Hit                 Boolean  @default(false) @map("take_profit_2_hit")
+  takeProfit2HitAt               DateTime? @map("take_profit_2_hit_at")
+  takeProfit3Multiple            Decimal  @default(5) @map("take_profit_3_multiple") @db.Decimal(8, 4)
+  takeProfit3SellPercent         Decimal  @default(20) @map("take_profit_3_sell_percent") @db.Decimal(8, 4)
+  takeProfit3Hit                 Boolean  @default(false) @map("take_profit_3_hit")
+  takeProfit3HitAt               DateTime? @map("take_profit_3_hit_at")
+  moonbagPercent                 Decimal  @default(10) @map("moonbag_percent") @db.Decimal(8, 4)
+  moonbagEnabled                 Boolean  @default(true) @map("moonbag_enabled")
+  maxHoldMinutes                 Int      @default(1440) @map("max_hold_minutes")
+  createdAt                      DateTime @default(now()) @map("created_at")
+  updatedAt                      DateTime @updatedAt @map("updated_at")
+  paperPosition                  PaperPosition @relation(fields: [paperPositionId], references: [id], onDelete: Cascade)
+
+  @@map("paper_sell_plan")
+}
+
+model PaperTradeEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  paperPositionId   String?  @map("paper_position_id") @db.Uuid
+  paperOrderId      String?  @map("paper_order_id") @db.Uuid
+  eventType         String   @map("event_type")
+  title             String
+  message           String
+  priceUsd          Decimal? @map("price_usd") @db.Decimal(24, 12)
+  pnlUsd            Decimal? @map("pnl_usd") @db.Decimal(24, 2)
+  pnlPercent        Decimal? @map("pnl_percent") @db.Decimal(12, 4)
+  tokenAmount       Decimal? @map("token_amount") @db.Decimal(40, 12)
+  positionSizeUsd   Decimal? @map("position_size_usd") @db.Decimal(24, 2)
+  metadataJson      Json?    @map("metadata_json")
+  createdAt         DateTime @default(now()) @map("created_at")
+  paperPosition     PaperPosition? @relation(fields: [paperPositionId], references: [id], onDelete: SetNull)
+  paperOrder        PaperOrder? @relation(fields: [paperOrderId], references: [id], onDelete: SetNull)
+
+  @@index([paperPositionId])
+  @@index([createdAt])
+  @@map("paper_trade_events")
+}
+
+model PaperTradeMetric {
+  id                    String   @id @default(uuid()) @db.Uuid
+  paperAccountId        String   @map("paper_account_id") @db.Uuid
+  date                  DateTime @db.Date
+  totalTrades           Int      @default(0) @map("total_trades")
+  wins                  Int      @default(0)
+  losses                Int      @default(0)
+  winRate               Decimal  @default(0) @map("win_rate") @db.Decimal(8, 4)
+  realizedPnlUsd        Decimal  @default(0) @map("realized_pnl_usd") @db.Decimal(24, 2)
+  unrealizedPnlUsd      Decimal  @default(0) @map("unrealized_pnl_usd") @db.Decimal(24, 2)
+  averageReturnPercent  Decimal  @default(0) @map("average_return_percent") @db.Decimal(12, 4)
+  bestTradePercent      Decimal  @default(0) @map("best_trade_percent") @db.Decimal(12, 4)
+  worstTradePercent     Decimal  @default(0) @map("worst_trade_percent") @db.Decimal(12, 4)
+  maxDrawdownPercent    Decimal  @default(0) @map("max_drawdown_percent") @db.Decimal(12, 4)
+  hit2xCount            Int      @default(0) @map("hit_2x_count")
+  hit3xCount            Int      @default(0) @map("hit_3x_count")
+  hit5xCount            Int      @default(0) @map("hit_5x_count")
+  stoppedOutCount       Int      @default(0) @map("stopped_out_count")
+  emergencyExitCount    Int      @default(0) @map("emergency_exit_count")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  paperAccount          PaperAccount @relation(fields: [paperAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([paperAccountId, date])
+  @@index([date])
+  @@map("paper_trade_metrics")
+}
+
+model StrategyConfigVersion {
+  id                   String    @id @default(uuid()) @db.Uuid
+  version              Int       @unique
+  name                 String
+  description          String?
+  configJson           Json      @map("config_json")
+  source               String    @default("system")
+  status               String    @default("DRAFT")
+  createdFromVersionId String?   @map("created_from_version_id") @db.Uuid
+  createdReason        String?   @map("created_reason")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  activatedAt          DateTime? @map("activated_at")
+  deactivatedAt        DateTime? @map("deactivated_at")
+  approvedBy           String?   @map("approved_by")
+  notes                String?
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("strategy_config_versions")
+}
+
+model TradeFeatureSnapshot {
+  id                      String   @id @default(uuid()) @db.Uuid
+  paperPositionId          String   @map("paper_position_id") @db.Uuid
+  buySignalId              String?  @map("buy_signal_id") @db.Uuid
+  strategyConfigVersionId  String?  @map("strategy_config_version_id") @db.Uuid
+  tokenAddress             String   @map("token_address")
+  pairAddress              String   @map("pair_address")
+  snapshotType             String   @map("snapshot_type")
+  featuresJson             Json     @map("features_json")
+  marketFeaturesJson       Json     @map("market_features_json")
+  smartWalletFeaturesJson  Json     @map("smart_wallet_features_json")
+  strategyFeaturesJson     Json     @map("strategy_features_json")
+  riskFeaturesJson         Json     @map("risk_features_json")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  @@unique([paperPositionId, snapshotType])
+  @@index([paperPositionId])
+  @@index([strategyConfigVersionId])
+  @@index([createdAt])
+  @@map("trade_feature_snapshots")
+}
+
+model TradeOutcome {
+  id                         String   @id @default(uuid()) @db.Uuid
+  paperPositionId             String   @unique @map("paper_position_id") @db.Uuid
+  buySignalId                 String?  @map("buy_signal_id") @db.Uuid
+  strategyConfigVersionId     String?  @map("strategy_config_version_id") @db.Uuid
+  tokenAddress                String   @map("token_address")
+  pairAddress                 String   @map("pair_address")
+  outcomeLabel                String   @map("outcome_label")
+  finalReturnPercent          Decimal  @default(0) @map("final_return_percent") @db.Decimal(12, 4)
+  finalReturnMultiple         Decimal  @default(1) @map("final_return_multiple") @db.Decimal(12, 4)
+  realizedPnlUsd              Decimal  @default(0) @map("realized_pnl_usd") @db.Decimal(24, 2)
+  maxGainPercent              Decimal  @default(0) @map("max_gain_percent") @db.Decimal(12, 4)
+  maxGainMultiple             Decimal  @default(1) @map("max_gain_multiple") @db.Decimal(12, 4)
+  maxDrawdownPercent          Decimal  @default(0) @map("max_drawdown_percent") @db.Decimal(12, 4)
+  timeToMaxGainMinutes        Int?     @map("time_to_max_gain_minutes")
+  timeTo2xMinutes             Int?     @map("time_to_2x_minutes")
+  timeTo3xMinutes             Int?     @map("time_to_3x_minutes")
+  timeTo5xMinutes             Int?     @map("time_to_5x_minutes")
+  holdTimeMinutes             Int      @default(0) @map("hold_time_minutes")
+  exitReason                  String?  @map("exit_reason")
+  didHit2x                    Boolean  @default(false) @map("did_hit_2x")
+  didHit3x                    Boolean  @default(false) @map("did_hit_3x")
+  didHit5x                    Boolean  @default(false) @map("did_hit_5x")
+  didStopOut                  Boolean  @default(false) @map("did_stop_out")
+  didEmergencyExit            Boolean  @default(false) @map("did_emergency_exit")
+  didSmartWalletDumpBeforeExit Boolean @default(false) @map("did_smart_wallet_dump_before_exit")
+  didLiquidityCollapse        Boolean  @default(false) @map("did_liquidity_collapse")
+  didVolumeDie                Boolean  @default(false) @map("did_volume_die")
+  wasEntryOverextended        Boolean  @default(false) @map("was_entry_overextended")
+  wasLiquidityTooLow          Boolean  @default(false) @map("was_liquidity_too_low")
+  wasSmartWalletConfirmationUseful Boolean @default(false) @map("was_smart_wallet_confirmation_useful")
+  wasMomentumUseful           Boolean  @default(false) @map("was_momentum_useful")
+  wasExitGood                 Boolean  @default(false) @map("was_exit_good")
+  wasExitTooEarly             Boolean  @default(false) @map("was_exit_too_early")
+  wasExitTooLate              Boolean  @default(false) @map("was_exit_too_late")
+  tradeQualityScore           Int      @default(0) @map("trade_quality_score")
+  createdAt                   DateTime @default(now()) @map("created_at")
+
+  @@index([strategyConfigVersionId])
+  @@index([outcomeLabel])
+  @@index([createdAt])
+  @@map("trade_outcomes")
+}
+
+model StrategyLearningRun {
+  id                       String    @id @default(uuid()) @db.Uuid
+  startedAt                DateTime  @default(now()) @map("started_at")
+  finishedAt               DateTime? @map("finished_at")
+  strategyConfigVersionId  String?   @map("strategy_config_version_id") @db.Uuid
+  analyzedTradeCount       Int       @default(0) @map("analyzed_trade_count")
+  trainingTradeCount       Int       @default(0) @map("training_trade_count")
+  validationTradeCount     Int       @default(0) @map("validation_trade_count")
+  windowName               String    @default("all") @map("window_name")
+  status                   String    @default("running")
+  generatedSuggestionCount Int       @default(0) @map("generated_suggestion_count")
+  acceptedSuggestionCount  Int       @default(0) @map("accepted_suggestion_count")
+  rejectedSuggestionCount  Int       @default(0) @map("rejected_suggestion_count")
+  notes                    String?
+  createdAt                DateTime  @default(now()) @map("created_at")
+
+  @@index([startedAt])
+  @@index([status])
+  @@map("strategy_learning_runs")
+}
+
+model StrategyPerformanceMetric {
+  id                         String   @id @default(uuid()) @db.Uuid
+  strategyConfigVersionId     String?  @map("strategy_config_version_id") @db.Uuid
+  windowName                  String   @map("window_name")
+  tradeCount                  Int      @default(0) @map("trade_count")
+  winRate                     Decimal  @default(0) @map("win_rate") @db.Decimal(8, 4)
+  hit2xRate                   Decimal  @default(0) @map("hit_2x_rate") @db.Decimal(8, 4)
+  hit3xRate                   Decimal  @default(0) @map("hit_3x_rate") @db.Decimal(8, 4)
+  hit5xRate                   Decimal  @default(0) @map("hit_5x_rate") @db.Decimal(8, 4)
+  stopLossRate                Decimal  @default(0) @map("stop_loss_rate") @db.Decimal(8, 4)
+  emergencyExitRate           Decimal  @default(0) @map("emergency_exit_rate") @db.Decimal(8, 4)
+  falsePositiveRate           Decimal  @default(0) @map("false_positive_rate") @db.Decimal(8, 4)
+  averageReturnPercent        Decimal  @default(0) @map("average_return_percent") @db.Decimal(12, 4)
+  medianReturnPercent         Decimal  @default(0) @map("median_return_percent") @db.Decimal(12, 4)
+  averageMaxGainPercent       Decimal  @default(0) @map("average_max_gain_percent") @db.Decimal(12, 4)
+  averageMaxDrawdownPercent   Decimal  @default(0) @map("average_max_drawdown_percent") @db.Decimal(12, 4)
+  profitFactor                Decimal  @default(0) @map("profit_factor") @db.Decimal(12, 4)
+  expectancyUsd               Decimal  @default(0) @map("expectancy_usd") @db.Decimal(24, 2)
+  expectancyPercent           Decimal  @default(0) @map("expectancy_percent") @db.Decimal(12, 4)
+  averageHoldMinutes          Decimal  @default(0) @map("average_hold_minutes") @db.Decimal(12, 4)
+  bestTradePercent            Decimal  @default(0) @map("best_trade_percent") @db.Decimal(12, 4)
+  worstTradePercent           Decimal  @default(0) @map("worst_trade_percent") @db.Decimal(12, 4)
+  createdAt                   DateTime @default(now()) @map("created_at")
+
+  @@index([strategyConfigVersionId])
+  @@index([windowName])
+  @@index([createdAt])
+  @@map("strategy_performance_metrics")
+}
+
+model FeaturePerformanceStat {
+  id                         String   @id @default(uuid()) @db.Uuid
+  strategyConfigVersionId     String?  @map("strategy_config_version_id") @db.Uuid
+  featureName                 String   @map("feature_name")
+  featureBucket               String   @map("feature_bucket")
+  tradeCount                  Int      @default(0) @map("trade_count")
+  winRate                     Decimal  @default(0) @map("win_rate") @db.Decimal(8, 4)
+  hit2xRate                   Decimal  @default(0) @map("hit_2x_rate") @db.Decimal(8, 4)
+  averageReturnPercent        Decimal  @default(0) @map("average_return_percent") @db.Decimal(12, 4)
+  averageMaxGainPercent       Decimal  @default(0) @map("average_max_gain_percent") @db.Decimal(12, 4)
+  averageMaxDrawdownPercent   Decimal  @default(0) @map("average_max_drawdown_percent") @db.Decimal(12, 4)
+  stopLossRate                Decimal  @default(0) @map("stop_loss_rate") @db.Decimal(8, 4)
+  falsePositiveRate           Decimal  @default(0) @map("false_positive_rate") @db.Decimal(8, 4)
+  contributionScore           Decimal  @default(0) @map("contribution_score") @db.Decimal(12, 4)
+  confidenceScore             Decimal  @default(0) @map("confidence_score") @db.Decimal(8, 4)
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
+
+  @@unique([strategyConfigVersionId, featureName, featureBucket])
+  @@index([featureName])
+  @@map("feature_performance_stats")
+}
+
+model WalletSignalPerformance {
+  id                       String   @id @default(uuid()) @db.Uuid
+  walletId                 String?  @map("wallet_id") @db.Uuid
+  walletAddress            String   @map("wallet_address")
+  strategyConfigVersionId  String?  @map("strategy_config_version_id") @db.Uuid
+  signalsContributed       Int      @default(0) @map("signals_contributed")
+  paperTradesInfluenced    Int      @default(0) @map("paper_trades_influenced")
+  winRate                  Decimal  @default(0) @map("win_rate") @db.Decimal(8, 4)
+  averageReturnPercent     Decimal  @default(0) @map("average_return_percent") @db.Decimal(12, 4)
+  averageMaxGainPercent    Decimal  @default(0) @map("average_max_gain_percent") @db.Decimal(12, 4)
+  averageDrawdownPercent   Decimal  @default(0) @map("average_drawdown_percent") @db.Decimal(12, 4)
+  falsePositiveCount       Int      @default(0) @map("false_positive_count")
+  stopLossCount            Int      @default(0) @map("stop_loss_count")
+  reliabilityScore         Decimal  @default(50) @map("reliability_score") @db.Decimal(8, 4)
+  influenceScore           Decimal  @default(0) @map("influence_score") @db.Decimal(8, 4)
+  lastUpdatedAt            DateTime @default(now()) @map("last_updated_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@unique([walletAddress, strategyConfigVersionId])
+  @@index([walletAddress])
+  @@map("wallet_signal_performance")
+}
+
+model StrategyImprovementSuggestion {
+  id                       String    @id @default(uuid()) @db.Uuid
+  strategyConfigVersionId  String?   @map("strategy_config_version_id") @db.Uuid
+  suggestedConfigVersionId String?   @map("suggested_config_version_id") @db.Uuid
+  suggestionType           String    @map("suggestion_type")
+  parameterName            String    @map("parameter_name")
+  currentValue             Json?     @map("current_value")
+  suggestedValue           Json?     @map("suggested_value")
+  reason                   String
+  supportingDataJson       Json      @map("supporting_data_json")
+  affectedMetric           String?   @map("affected_metric")
+  confidenceScore          Int       @default(0) @map("confidence_score")
+  sampleSize               Int       @default(0) @map("sample_size")
+  expectedImpact           String?   @map("expected_impact")
+  riskLevel                String    @default("low") @map("risk_level")
+  status                   String    @default("DRAFT")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  reviewedAt               DateTime? @map("reviewed_at")
+  appliedAt                DateTime? @map("applied_at")
+  rejectedAt               DateTime? @map("rejected_at")
+  notes                    String?
+
+  @@index([status])
+  @@index([parameterName])
+  @@index([createdAt])
+  @@map("strategy_improvement_suggestions")
+}
+
+model ShadowStrategyResult {
+  id                      String   @id @default(uuid()) @db.Uuid
+  activeConfigVersionId   String?  @map("active_config_version_id") @db.Uuid
+  shadowConfigVersionId   String?  @map("shadow_config_version_id") @db.Uuid
+  tokenAddress            String   @map("token_address")
+  pairAddress             String   @map("pair_address")
+  buySignalId             String?  @map("buy_signal_id") @db.Uuid
+  activeDecision          String   @map("active_decision")
+  shadowDecision          String   @map("shadow_decision")
+  activeScore             Int      @default(0) @map("active_score")
+  shadowScore             Int      @default(0) @map("shadow_score")
+  activeWouldBuy          Boolean  @default(false) @map("active_would_buy")
+  shadowWouldBuy          Boolean  @default(false) @map("shadow_would_buy")
+  actualOutcomeIfAvailable String? @map("actual_outcome_if_available")
+  estimatedDifferenceJson Json?    @map("estimated_difference_json")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  @@index([shadowConfigVersionId])
+  @@index([buySignalId])
+  @@index([createdAt])
+  @@map("shadow_strategy_results")
+}

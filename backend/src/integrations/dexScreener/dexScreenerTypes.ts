@@ -1,0 +1,45 @@
+export type NormalizedDexPair = {
+  chainId: string;
+  dexId?: string;
+  pairAddress: string;
+  tokenAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  quoteTokenSymbol?: string;
+  imageUrl?: string;
+  websiteUrl?: string;
+  twitterUrl?: string;
+  telegramUrl?: string;
+  dexScreenerUrl?: string;
+  priceUsd: number | null;
+  priceNative?: string;
+  liquidityUsd: number | null;
+  liquidityBase: number | null;
+  liquidityQuote: number | null;
+  fdv: number | null;
+  marketCap: number | null;
+  volume5m: number;
+  volume1h: number;
+  volume6h: number;
+  volume24h: number;
+  buys5m: number;
+  sells5m: number;
+  buys1h: number;
+  sells1h: number;
+  buys24h: number;
+  sells24h: number;
+  priceChange5m: number;
+  priceChange1h: number;
+  priceChange6h: number;
+  priceChange24h: number;
+  boostAmount: number;
+  pairCreatedAt: Date | null;
+  rawPayload: unknown;
+};
+
+export type DexDiscoveryEvent = {
+  chainId: string;
+  tokenAddress: string;
+  source: "boosted_latest" | "boosted_top" | "profile_latest" | "community_takeover" | "search";
+  receivedAt: number;
+};
