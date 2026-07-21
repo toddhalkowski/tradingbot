@@ -33,7 +33,7 @@ export const walletRebalanceService = {
       const selected = topWalletSelectionService.select(wallets);
       const selectedIds = new Set(selected.map((wallet) => wallet.id));
       const remainingSlots = Math.max(0, env.currentActiveWalletTarget - selected.length);
-      const learningLimit = selected.length === 0 ? Math.min(5, remainingSlots) : Math.min(3, remainingSlots);
+      const learningLimit = remainingSlots;
       const learningSelected = topWalletSelectionService.selectLearning(wallets, selectedIds, learningLimit);
       const learningIds = new Set(learningSelected.map((wallet) => wallet.id));
       const qualifiedWallets = wallets.filter(isQualifiedWallet).length;
