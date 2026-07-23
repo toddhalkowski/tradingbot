@@ -15,6 +15,7 @@ import { paperTradeNotificationService } from "./paperTradeNotificationService.j
 import { assertPaperTradingOnly } from "./paperTradingGuard.js";
 import { strategyConfigVersionService } from "../learning/strategyConfigVersionService.js";
 import { tradeFeatureSnapshotService } from "../learning/tradeFeatureSnapshotService.js";
+import { calculatePaperPositionUsd } from "../buyStrategy/positionSizingService.js";
 
 export const paperBuyExecutionService = {
   async processBuySignal(buySignalId: string) {
@@ -51,10 +52,15 @@ export const paperBuyExecutionService = {
       return { status: "rejected", reason: "No fresh DEX Screener pair data was available." };
     }
 
-    const requestedSize = Math.min(
-      Math.max(signal.suggestedPositionUsd ?? config.basePositionUsd, config.minPositionUsd),
-      config.maxPositionUsd
-    );
+    const requestedSize = calculatePaperPositionUsd({
+      buyScore: signal.buyScore,
+      riskLevel: signal.riskLevel,
+      liquidityUsd: pair.liquidityUsd,
+      smartWalletConfirmationLevel: signal.smartWalletConfirmationLevel,
+      minPositionUsd: config.minPositionUsd,
+      basePositionUsd: config.basePositionUsd,
+      maxPositionUsd: config.maxPositionUsd
+    });
     const order = await paperOrderRepository.createPending({
       paperAccountId: account.id,
       buySignalId: signal.id,
