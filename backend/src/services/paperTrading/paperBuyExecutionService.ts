@@ -29,8 +29,9 @@ export const paperBuyExecutionService = {
     if (signal.paperTradeStatus === "PAPER_BOUGHT") {
       return { status: "skipped", reason: "Buy signal already paper bought.", signal };
     }
-    if (signal.recommendation !== "BUY_NOW" && !(config.buyStrongWatchEnabled && signal.recommendation === "STRONG_WATCH")) {
-      return { status: "skipped", reason: "Only BUY_NOW signals are paper-bought by default.", signal };
+    const meetsPaperScore = signal.recommendation !== "REJECTED_RISK" && signal.buyScore >= config.minBuyScore;
+    if (signal.recommendation !== "BUY_NOW" && !(config.buyStrongWatchEnabled && signal.recommendation === "STRONG_WATCH") && !meetsPaperScore) {
+      return { status: "skipped", reason: `Paper buys require a non-rejected score of at least ${config.minBuyScore}.`, signal };
     }
 
     await buySignalRepository.updatePaperTradeStatus({ id: signal.id, status: "QUEUED" });

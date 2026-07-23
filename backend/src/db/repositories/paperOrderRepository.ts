@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../client.js";
 
 type DecimalLike = { toString(): string } | number | null;
@@ -85,7 +86,7 @@ export const paperOrderRepository = {
         ${input.tokenSymbol ?? null}, ${input.side}, ${input.orderType}, ${input.requestedSizeUsd ?? null},
         ${input.marketPriceUsd ?? null}, ${input.strategyReason ?? null}
       )
-      RETURNING ${selectOrder}
+      RETURNING ${Prisma.raw(selectOrder)}
     `;
     return mapPaperOrder(rows[0]);
   },
@@ -113,7 +114,7 @@ export const paperOrderRepository = {
           filled_at = now(),
           updated_at = now()
       WHERE id = ${input.id}::uuid
-      RETURNING ${selectOrder}
+      RETURNING ${Prisma.raw(selectOrder)}
     `;
     return mapPaperOrder(rows[0]);
   },
@@ -123,7 +124,7 @@ export const paperOrderRepository = {
       UPDATE paper_orders
       SET status = 'REJECTED', rejection_reason = ${rejectionReason}, updated_at = now()
       WHERE id = ${id}::uuid
-      RETURNING ${selectOrder}
+      RETURNING ${Prisma.raw(selectOrder)}
     `;
     return mapPaperOrder(rows[0]);
   },

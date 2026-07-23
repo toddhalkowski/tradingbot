@@ -8,6 +8,7 @@ import { telegramClient } from "../../integrations/telegram/telegramClient.js";
 import { logger } from "../../utils/logger.js";
 import { tokenEnrichmentService } from "../tokenEnrichmentService.js";
 import { paperTradingService } from "../paperTrading/paperTradingService.js";
+import { getPaperTradingConfig } from "../../config/paperTradingConfig.js";
 import { evaluateHardGates } from "./buySignalGateService.js";
 import { recommendationForScore, scoreBuySignal } from "./buySignalScoringService.js";
 import { createInitialSellPlan } from "./buySellPlanService.js";
@@ -177,7 +178,9 @@ export const buyStrategyService = {
     await maybeSendTelegram(evaluation, config);
 
     let paperTrade: unknown;
-    if (config.paperBuyEnabled && evaluation.recommendation === "BUY_NOW" && storedSignal.suggestedPositionUsd && storedSignal.priceUsd) {
+    const paperConfig = getPaperTradingConfig();
+    const paperEligible = hardGates.passed && evaluation.buyScore >= paperConfig.minBuyScore;
+    if (config.paperBuyEnabled && storedSignal.priceUsd && (evaluation.recommendation === "BUY_NOW" || paperEligible)) {
       paperTrade = await paperTradingService.processBuySignal(storedSignal.id).catch((error) => ({
         status: "error",
         error: error instanceof Error ? error.message : "Paper buy failed."

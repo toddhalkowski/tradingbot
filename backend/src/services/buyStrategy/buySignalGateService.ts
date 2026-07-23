@@ -57,7 +57,9 @@ export function evaluateHardGates(input: {
     reject("solanatracker_high_risk_reason", "SolanaTracker reported a high-risk token warning.");
   }
   if (risk.recentSellCooldownActive) reject("recent_sell_cooldown", "Token was recently sold by the strategy.");
-  if (risk.failedSignalCooldownActive) reject("failed_signal_cooldown", "Token was recently rejected.");
+  // A prior automated rejection is context, not a permanent hard gate. The worker
+  // reevaluates candidates frequently, so treating it as a hard failure would
+  // continually renew the cooldown and prevent a token from ever recovering.
   if (smartWallet.sells30m > config.maxSmartWalletSells30m || smartWallet.netFlowUsd < 0) reject("smart_wallets_net_selling", "Top smart wallets are net selling.");
   if (pair.priceChange5m > config.maxPriceChange5m) reject("price_too_overextended_5m", "5m price change is overextended.");
   if (pair.priceChange24h > config.maxPriceChange24hForNewBuy) reject("price_too_overextended_24h", "24h price change is too extended for a new buy signal.");
