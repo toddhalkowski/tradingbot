@@ -179,7 +179,10 @@ export const buyStrategyService = {
 
     let paperTrade: unknown;
     const paperConfig = getPaperTradingConfig();
-    const paperEligible = hardGates.passed && evaluation.buyScore >= paperConfig.minBuyScore;
+    const hasSmartWalletConfirmation = evaluation.smartWallet.confirmationLevel !== "none";
+    const paperEligible = hardGates.passed &&
+      evaluation.buyScore >= paperConfig.minBuyScore &&
+      (!paperConfig.requireSmartWalletConfirmation || hasSmartWalletConfirmation);
     if (config.paperBuyEnabled && storedSignal.priceUsd && (evaluation.recommendation === "BUY_NOW" || paperEligible)) {
       paperTrade = await paperTradingService.processBuySignal(storedSignal.id).catch((error) => ({
         status: "error",

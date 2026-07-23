@@ -68,6 +68,7 @@ export const env = {
   enablePaperTradeTelegram: process.env.ENABLE_PAPER_TRADE_TELEGRAM !== "false",
   paperBuyStrongWatchEnabled: process.env.PAPER_BUY_STRONG_WATCH_ENABLED === "true",
   paperMinBuyScore: Number(process.env.PAPER_MIN_BUY_SCORE ?? 90),
+  paperRequireSmartWalletConfirmation: process.env.PAPER_REQUIRE_SMART_WALLET_CONFIRMATION !== "false",
   paperStartingBalanceUsd: Number(process.env.PAPER_STARTING_BALANCE_USD ?? 250),
   paperBasePositionUsd: Number(process.env.PAPER_BASE_POSITION_USD ?? process.env.BASE_POSITION_USD ?? 10),
   paperMaxPositionUsd: Number(process.env.PAPER_MAX_POSITION_USD ?? process.env.MAX_POSITION_USD ?? 20),

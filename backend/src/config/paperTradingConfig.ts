@@ -7,6 +7,7 @@ export type PaperTradingConfig = {
   telegramEnabled: boolean;
   buyStrongWatchEnabled: boolean;
   minBuyScore: number;
+  requireSmartWalletConfirmation: boolean;
   realTradingEnabled: boolean;
   realAutoBuyEnabled: boolean;
   realAutoSellEnabled: boolean;
@@ -62,6 +63,7 @@ export function getPaperTradingConfig(): PaperTradingConfig {
     telegramEnabled: env.enablePaperTradeTelegram,
     buyStrongWatchEnabled: env.paperBuyStrongWatchEnabled,
     minBuyScore: Math.max(50, Math.min(90, Math.floor(env.paperMinBuyScore))),
+    requireSmartWalletConfirmation: env.paperRequireSmartWalletConfirmation,
     realTradingEnabled: env.enableRealTrading,
     realAutoBuyEnabled: env.enableRealAutoBuy,
     realAutoSellEnabled: env.enableRealAutoSell,
