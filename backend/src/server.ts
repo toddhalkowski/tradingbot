@@ -11,6 +11,7 @@ import { startPaperBuyWorker } from "./workers/paperBuyWorker.js";
 import { startPaperPositionMonitorWorker } from "./workers/paperPositionMonitorWorker.js";
 import { startPaperMetricsWorker } from "./workers/paperMetricsWorker.js";
 import { startStrategyLearningWorker } from "./workers/strategyLearningWorker.js";
+import { startXNarrativeWorker } from "./workers/xNarrativeWorker.js";
 
 const app = createApp();
 
@@ -41,6 +42,7 @@ app.listen(env.port, env.host, () => {
   startPaperPositionMonitorWorker(env.paperPositionMonitorIntervalSeconds);
   startPaperMetricsWorker(env.paperMetricsIntervalMinutes);
   startStrategyLearningWorker(env.strategyLearningIntervalMinutes);
+  startXNarrativeWorker();
   startCoinCleanupJob();
   startWalletTrackingWorker();
 });

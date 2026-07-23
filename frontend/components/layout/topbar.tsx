@@ -5,6 +5,7 @@ const mobileLinks = [
   { href: "/portfolio", label: "Portfolio" },
   { href: "/wallets", label: "Wallets" },
   { href: "/coins", label: "Coins" },
+  { href: "/narratives", label: "Narratives" },
   { href: "/live-alerts", label: "Alerts" },
   { href: "/settings", label: "Settings" }
 ];

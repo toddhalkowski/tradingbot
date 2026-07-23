@@ -87,6 +87,7 @@ import {
   startSuggestionShadowTest
 } from "../controllers/learningController.js";
 import { getTradeDecisionDebugger } from "../controllers/tradeDecisionDebuggerController.js";
+import { getXNarratives, getXNarrativeStatus, getXProfiles } from "../controllers/xNarrativeController.js";
 
 export const apiRouter = Router();
 
@@ -168,6 +169,9 @@ apiRouter.post("/learning/configs/:id/activate", activateStrategyConfig);
 apiRouter.post("/learning/configs/:id/rollback", rollbackStrategyConfig);
 apiRouter.post("/learning/run", runLearning);
 apiRouter.post("/learning/analyze-trade/:paperPositionId", analyzePaperTrade);
+apiRouter.get("/x-narratives/status", getXNarrativeStatus);
+apiRouter.get("/x-narratives", getXNarratives);
+apiRouter.get("/x-narratives/profiles", getXProfiles);
 apiRouter.get("/ai-decisions", getAiDecisions);
 apiRouter.get("/settings", getSettings);
 apiRouter.patch("/settings", updateSettings);

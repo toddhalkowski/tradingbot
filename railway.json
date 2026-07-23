@@ -5,6 +5,7 @@
     "buildCommand": "npm --prefix backend ci && npm --prefix backend run db:generate && npm --prefix backend run build"
   },
   "deploy": {
+    "preDeployCommand": "npm --prefix backend run db:migrate",
     "startCommand": "npm --prefix backend start",
     "healthcheckPath": "/health",
     "restartPolicyType": "ALWAYS",

@@ -1266,3 +1266,123 @@ model ShadowStrategyResult {
   @@index([createdAt])
   @@map("shadow_strategy_results")
 }
+
+model XApiUsageMonth {
+  id               String   @id @default(uuid()) @db.Uuid
+  month            String   @unique
+  postReads        Int      @default(0) @map("post_reads")
+  countRequests    Int      @default(0) @map("count_requests")
+  estimatedCostUsd Decimal  @default(0) @map("estimated_cost_usd") @db.Decimal(12, 4)
+  scanCount        Int      @default(0) @map("scan_count")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("x_api_usage_months")
+}
+
+model XNarrativeScan {
+  id               String    @id @default(uuid()) @db.Uuid
+  query            String
+  status           String    @default("RUNNING")
+  postCount        Int       @default(0) @map("post_count")
+  narrativeCount   Int       @default(0) @map("narrative_count")
+  candidateCount   Int       @default(0) @map("candidate_count")
+  estimatedCostUsd Decimal   @default(0) @map("estimated_cost_usd") @db.Decimal(12, 4)
+  startedAt        DateTime  @default(now()) @map("started_at")
+  finishedAt       DateTime? @map("finished_at")
+  notes            String?
+  narratives       XNarrativeSnapshot[]
+
+  @@index([startedAt])
+  @@index([status])
+  @@map("x_narrative_scans")
+}
+
+model XNarrativePost {
+  postId          String   @id @map("post_id")
+  authorId        String   @map("author_id")
+  text            String
+  postCreatedAt   DateTime @map("post_created_at")
+  likeCount       Int      @default(0) @map("like_count")
+  replyCount      Int      @default(0) @map("reply_count")
+  repostCount     Int      @default(0) @map("repost_count")
+  quoteCount      Int      @default(0) @map("quote_count")
+  cashtags        String[] @default([])
+  hashtags        String[] @default([])
+  tokenAddresses  String[] @default([]) @map("token_addresses")
+  narrativeLabels String[] @default([]) @map("narrative_labels")
+  discoveredAt    DateTime @default(now()) @map("discovered_at")
+  calls            XProfileTokenCall[]
+
+  @@index([authorId])
+  @@index([postCreatedAt])
+  @@map("x_narrative_posts")
+}
+
+model XNarrativeSnapshot {
+  id                String   @id @default(uuid()) @db.Uuid
+  scanId            String   @map("scan_id") @db.Uuid
+  narrativeKey      String   @map("narrative_key")
+  displayName       String   @map("display_name")
+  category          String
+  mentionCount      Int      @default(0) @map("mention_count")
+  uniqueAuthorCount Int      @default(0) @map("unique_author_count")
+  engagementCount   Int      @default(0) @map("engagement_count")
+  recentPostCount   Int?     @map("recent_post_count")
+  score             Int      @default(0)
+  cashtags          String[] @default([])
+  tokenAddresses    String[] @default([]) @map("token_addresses")
+  candidateDataJson Json     @map("candidate_data_json")
+  reasons           String[] @default([])
+  scamFlags         String[] @default([]) @map("scam_flags")
+  createdAt         DateTime @default(now()) @map("created_at")
+  scan              XNarrativeScan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@unique([scanId, narrativeKey])
+  @@index([score])
+  @@index([createdAt])
+  @@map("x_narrative_snapshots")
+}
+
+model XProfileTokenCall {
+  id                 String    @id @default(uuid()) @db.Uuid
+  postId             String    @map("post_id")
+  authorId           String    @map("author_id")
+  tokenAddress       String    @map("token_address")
+  tokenSymbol        String?   @map("token_symbol")
+  mentionedAt        DateTime  @map("mentioned_at")
+  entryPriceUsd      Decimal?  @map("entry_price_usd") @db.Decimal(24, 12)
+  entryLiquidityUsd  Decimal?  @map("entry_liquidity_usd") @db.Decimal(24, 2)
+  return1hPercent    Decimal?  @map("return_1h_percent") @db.Decimal(12, 4)
+  return6hPercent    Decimal?  @map("return_6h_percent") @db.Decimal(12, 4)
+  return24hPercent   Decimal?  @map("return_24h_percent") @db.Decimal(12, 4)
+  finalOutcome       String?   @map("final_outcome")
+  evaluatedAt        DateTime? @map("evaluated_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  post               XNarrativePost @relation(fields: [postId], references: [postId], onDelete: Cascade)
+
+  @@unique([postId, tokenAddress])
+  @@index([authorId])
+  @@index([mentionedAt])
+  @@index([evaluatedAt])
+  @@map("x_profile_token_calls")
+}
+
+model XProfileReputation {
+  id                 String   @id @default(uuid()) @db.Uuid
+  authorId           String   @unique @map("author_id")
+  observedPostCount  Int      @default(0) @map("observed_post_count")
+  measuredCallCount  Int      @default(0) @map("measured_call_count")
+  winningCallCount   Int      @default(0) @map("winning_call_count")
+  losingCallCount    Int      @default(0) @map("losing_call_count")
+  accuracyPercent    Decimal  @default(0) @map("accuracy_percent") @db.Decimal(8, 4)
+  averageReturn24h   Decimal  @default(0) @map("average_return_24h") @db.Decimal(12, 4)
+  reputationScore    Int      @default(0) @map("reputation_score")
+  lastSeenAt         DateTime @default(now()) @map("last_seen_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([reputationScore])
+  @@index([measuredCallCount])
+  @@map("x_profile_reputations")
+}

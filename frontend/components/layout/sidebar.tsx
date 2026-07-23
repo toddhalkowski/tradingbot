@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Bot, BrainCircuit, Bug, Coins, FlaskConical, RadioTower, Settings, ShieldAlert, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
+import { Activity, Bot, BrainCircuit, Bug, Coins, FlaskConical, RadioTower, Radar, Settings, ShieldAlert, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 const navItems = [
@@ -14,6 +14,7 @@ const navItems = [
   { href: "/decision-debugger", label: "Decision Debugger", icon: Bug },
   { href: "/paper-trades", label: "Paper Trades", icon: FlaskConical },
   { href: "/learning", label: "Learning", icon: BrainCircuit },
+  { href: "/narratives", label: "Narratives", icon: Radar },
   { href: "/sell-signals", label: "Sell Signals", icon: TrendingDown },
   { href: "/settings", label: "Settings", icon: Settings }
 ];

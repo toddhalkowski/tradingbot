@@ -536,6 +536,76 @@ export const api = {
       createdAt: string;
       activatedAt: string | null;
     }>),
+  xNarrativeStatus: () =>
+    getJson("/api/x-narratives/status", {
+      configured: false,
+      enabled: false,
+      scanIntervalHours: 24,
+      postsPerScan: 20,
+      countsPerScan: 5,
+      usage: {
+        month: "",
+        postReads: 0,
+        countRequests: 0,
+        scanCount: 0,
+        estimatedCostUsd: 0,
+        monthlyBudgetUsd: 4.75,
+        remainingBudgetUsd: 4.75
+      },
+      latestScan: null as null | {
+        id: string;
+        status: string;
+        postCount: number;
+        narrativeCount: number;
+        candidateCount: number;
+        startedAt: string;
+        finishedAt: string | null;
+        notes: string | null;
+      },
+      narrativeCount: 0,
+      measuredProfileCount: 0
+    }),
+  xNarratives: () =>
+    getJson("/api/x-narratives", [] as Array<{
+      id: string;
+      displayName: string;
+      category: string;
+      mentionCount: number;
+      uniqueAuthorCount: number;
+      engagementCount: number;
+      recentPostCount: number | null;
+      score: number;
+      cashtags: string[];
+      tokenAddresses: string[];
+      candidateDataJson: Array<{
+        tokenAddress: string;
+        symbol: string;
+        name: string;
+        dexScreenerUrl: string | null;
+        marketCap: number | string | null;
+        liquidityUsd: number | string | null;
+        volume1h: number | string;
+        pairAgeMinutes: number | null;
+        scamFlags: string[];
+        passedBasicChecks: boolean;
+      }>;
+      reasons: string[];
+      scamFlags: string[];
+      createdAt: string;
+    }>),
+  xProfiles: () =>
+    getJson("/api/x-narratives/profiles", [] as Array<{
+      id: string;
+      authorId: string;
+      observedPostCount: number;
+      measuredCallCount: number;
+      winningCallCount: number;
+      losingCallCount: number;
+      accuracyPercent: number | string;
+      averageReturn24h: number | string;
+      reputationScore: number;
+      lastSeenAt: string;
+    }>),
   liveStatus: () =>
     getJson("/api/live/status", {
       dexScreener: { websocket: { connected: false, pollingFallbackEnabled: true }, restHealthy: false },

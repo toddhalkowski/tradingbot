@@ -28,6 +28,7 @@
     "test:wallet-ranking": "tsx scripts/test-wallet-ranking.ts",
     "test:wallet-discovery-limit": "tsx scripts/test-wallet-discovery-limit.ts",
     "test:solana-tracker": "tsx scripts/test-solana-tracker.ts",
+    "test:x-narrative": "tsx scripts/test-x-narrative-analysis.ts",
     "test:smart-wallet-discovery-v2": "tsx scripts/test-smart-wallet-discovery-v2.ts",
     "test:wallet-ranking-quality": "tsx scripts/test-wallet-ranking-quality.ts",
     "test:top-wallet-selection": "tsx scripts/test-top-wallet-selection.ts",
