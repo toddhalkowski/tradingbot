@@ -3,6 +3,7 @@ import { paperPositionRepository } from "../../db/repositories/paperPositionRepo
 import type { NormalizedDexPair } from "../../integrations/dexScreener/dexScreenerTypes.js";
 import { logger } from "../../utils/logger.js";
 import { tokenEnrichmentService } from "../tokenEnrichmentService.js";
+import { walletCohortStateService } from "../walletCohortState.js";
 import { paperSellPlanService } from "./paperSellPlanService.js";
 import type { PaperSellDecision } from "./paperSellExecutionService.js";
 import { paperSellExecutionService } from "./paperSellExecutionService.js";
@@ -27,6 +28,20 @@ export async function evaluatePaperSellDecision(position: Awaited<ReturnType<typ
       : 0;
   const holdMinutes = minutesSince(position.openedAt);
 
+  if (config.smartWalletExitEnabled) {
+    const cohort = await walletCohortStateService.getForToken(position.tokenAddress, 15);
+    if (cohort.sellClusterCount15m >= 2) {
+      return {
+        shouldSell: true,
+        sellPercent: 100,
+        sellReason: "SMART_WALLET_DUMP",
+        urgency: "high",
+        explanation: `${cohort.sellClusterCount15m} tracked wallets sold this token within 15 minutes.`,
+        triggerData: { trackedWalletSells15m: cohort.sellClusterCount15m }
+      };
+    }
+  }
+
   if (config.liquidityExitEnabled && liquidityDropPct >= 40) {
     return {
       shouldSell: true,
@@ -35,6 +50,19 @@ export async function evaluatePaperSellDecision(position: Awaited<ReturnType<typ
       urgency: "emergency",
       explanation: `Liquidity dropped ${liquidityDropPct.toFixed(1)}% from paper entry.`,
       triggerData: { liquidityDropPct }
+    };
+  }
+  const volumeDropPct = position.entryVolume1h && pair.volume1h >= 0
+    ? Math.max(0, ((position.entryVolume1h - pair.volume1h) / position.entryVolume1h) * 100)
+    : 0;
+  if (config.volumeExitEnabled && volumeDropPct >= 80 && currentReturnPct < 0) {
+    return {
+      shouldSell: true,
+      sellPercent: 100,
+      sellReason: "VOLUME_DIED",
+      urgency: "high",
+      explanation: `One-hour volume dropped ${volumeDropPct.toFixed(1)}% from paper entry while the position was losing.`,
+      triggerData: { volumeDropPct, currentReturnPct }
     };
   }
   if (currentReturnPct <= (plan?.emergencyStopPercent ?? config.emergencyStopPercent)) {

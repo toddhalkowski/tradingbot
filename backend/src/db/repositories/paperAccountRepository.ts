@@ -77,7 +77,19 @@ export const paperAccountRepository = {
     maxTotalExposureUsd: number;
   }) {
     const existing = await this.getActive();
-    if (existing) return existing;
+    if (existing) {
+      await prisma.$executeRaw`
+        UPDATE paper_accounts
+        SET max_open_positions = ${config.maxOpenPositions},
+            max_position_size_usd = ${config.maxPositionUsd},
+            max_daily_buys = ${config.maxDailyBuys},
+            max_daily_loss_usd = ${config.maxDailyLossUsd},
+            max_total_exposure_usd = ${config.maxTotalExposureUsd},
+            updated_at = now()
+        WHERE id = ${existing.id}::uuid
+      `;
+      return this.getActive();
+    }
     const rows = await prisma.$queryRaw<PaperAccountRecord[]>`
       INSERT INTO paper_accounts (
         name, starting_balance_usd, cash_balance_usd, total_equity_usd, max_open_positions,
