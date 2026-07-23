@@ -29,6 +29,7 @@ export const env = {
   solanaTrackerEnabled: process.env.SOLANA_TRACKER_ENABLED === "true",
   solanaTrackerTimeoutMs: Number(process.env.SOLANA_TRACKER_TIMEOUT_MS ?? 2500),
   solanaTrackerMaxRequestsPerRun: Number(process.env.SOLANA_TRACKER_MAX_REQUESTS_PER_RUN ?? 20),
+  solanaTrackerMaxRequestsPerDay: Number(process.env.SOLANA_TRACKER_MAX_REQUESTS_PER_DAY ?? 3),
   solanaTrackerWalletsPerToken: Number(process.env.SOLANA_TRACKER_WALLETS_PER_TOKEN ?? 12),
   telegramNotificationsEnabled: process.env.TELEGRAM_NOTIFICATIONS_ENABLED === "true",
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,

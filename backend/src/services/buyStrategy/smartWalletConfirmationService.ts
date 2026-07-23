@@ -98,8 +98,7 @@ async function getSolanaTrackerConfirmation(tokenAddress: string) {
 
 export const smartWalletConfirmationService = {
   async getForToken(tokenAddress: string, config: BuyStrategyConfig): Promise<SmartWalletConfirmation> {
-    const [rows, solanaTracker] = await Promise.all([
-      prisma.$queryRaw<SmartWalletRow[]>`
+    const rows = await prisma.$queryRaw<SmartWalletRow[]>`
         SELECT
           COUNT(DISTINCT we.wallet_id) FILTER (
             WHERE we.event_type = 'BUY'
@@ -133,11 +132,19 @@ export const smartWalletConfirmationService = {
           AND tw.is_active = true
           AND tw.is_blacklisted = false
           AND tw.tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED')
-      `,
-      getSolanaTrackerConfirmation(tokenAddress)
-    ]);
+      `;
 
     const row = rows[0];
+    const hasQualifiedWalletActivity = (row?.buys15m ?? 0) > 0 || (row?.buys30m ?? 0) > 0 || (row?.buys2h ?? 0) > 0;
+    const solanaTracker = hasQualifiedWalletActivity
+      ? await getSolanaTrackerConfirmation(tokenAddress)
+      : {
+          solanaTrackerCandidateCount: 0,
+          solanaTrackerFirstBuyerCount: 0,
+          solanaTrackerTopTraderCount: 0,
+          solanaTrackerKnownWalletOverlap: 0,
+          solanaTrackerBestScoreHint: null
+        };
     const confirmation: SmartWalletConfirmation = {
       buys15m: row?.buys15m ?? 0,
       buys30m: row?.buys30m ?? 0,

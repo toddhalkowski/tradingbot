@@ -57,6 +57,27 @@ function marketValue(pair: Pick<NormalizedDexPair, "marketCap" | "fdv">) {
   return pair.marketCap ?? pair.fdv ?? 0;
 }
 
+function warrantsPaidRiskCheck(pair: NormalizedDexPair, config: BuyStrategyConfig) {
+  const marketCap = marketValue(pair);
+  const ageMinutes = pair.pairCreatedAt
+    ? Math.max(0, (Date.now() - pair.pairCreatedAt.getTime()) / 60_000)
+    : null;
+  const transactions5m = pair.buys5m + pair.sells5m;
+
+  return pair.chainId === "solana" &&
+    Boolean(pair.priceUsd && pair.pairAddress && pair.tokenAddress) &&
+    (pair.liquidityUsd ?? 0) >= config.minLiquidityUsd &&
+    pair.volume5m !== null && pair.volume5m !== undefined &&
+    pair.volume1h !== null && pair.volume1h !== undefined &&
+    transactions5m >= config.min5mTxns &&
+    marketCap >= config.minMarketCapUsd &&
+    marketCap <= config.absoluteMaxMarketCapUsd &&
+    (ageMinutes === null || (
+      ageMinutes >= config.minPairAgeMinutes &&
+      ageMinutes <= config.maxPairAgeHours * 60
+    ));
+}
+
 function isOlderAndStronger(row: DuplicateIdentityRow, pair: NormalizedDexPair) {
   const currentMarketCap = marketValue(pair);
   const currentLiquidity = pair.liquidityUsd ?? 0;
@@ -241,7 +262,16 @@ export const buyRiskService = {
     const row = rows[0];
     const [duplicateIdentity, solanaTrackerRisk] = await Promise.all([
       checkDuplicateIdentityRisk(pair),
-      checkSolanaTrackerRisk(tokenAddress)
+      warrantsPaidRiskCheck(pair, config)
+        ? checkSolanaTrackerRisk(tokenAddress)
+        : Promise.resolve({
+            solanaTrackerRiskEnabled: solanaTrackerClient.isEnabled(),
+            solanaTrackerRiskScore: null,
+            solanaTrackerRugged: null,
+            solanaTrackerRiskReasons: [],
+            solanaTrackerHolderCount: null,
+            solanaTrackerTopHolderPercent: null
+          })
     ]);
     return {
       hasOpenPosition: (row?.openTokenCount ?? 0) > 0,

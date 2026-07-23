@@ -6,6 +6,23 @@ type RequestOptions = {
   timeoutMs?: number;
 };
 
+let dailyBudget = { day: "", used: 0 };
+
+function budgetState() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (dailyBudget.day !== day) dailyBudget = { day, used: 0 };
+  return dailyBudget;
+}
+
+function reserveRequest() {
+  const budget = budgetState();
+  const limit = Math.max(0, Math.floor(env.solanaTrackerMaxRequestsPerDay));
+  if (limit === 0 || budget.used >= limit) {
+    throw new Error("SolanaTracker daily request budget exhausted.");
+  }
+  budget.used += 1;
+}
+
 function configured() {
   return Boolean(env.solanaTrackerApiKey);
 }
@@ -16,6 +33,7 @@ function enabled() {
 
 async function fetchJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!configured()) throw new Error("SolanaTracker API key is not configured.");
+  reserveRequest();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? env.solanaTrackerTimeoutMs);
   try {
@@ -148,13 +166,12 @@ export const solanaTrackerClient = {
   async getHealthStatus(): Promise<SolanaTrackerHealth> {
     if (!configured()) return { configured: false, enabled: env.solanaTrackerEnabled, online: false, message: "SolanaTracker API key is not configured." };
     if (!env.solanaTrackerEnabled) return { configured: true, enabled: false, online: false, message: "SolanaTracker integration is disabled." };
-    const startedAt = Date.now();
-    try {
-      await fetchJson<unknown>("/tokens/latest", { timeoutMs: env.solanaTrackerTimeoutMs });
-      return { configured: true, enabled: true, online: true, latencyMs: Date.now() - startedAt };
-    } catch (error) {
-      return { configured: true, enabled: true, online: false, message: error instanceof Error ? error.message : "SolanaTracker health check failed." };
-    }
+    return {
+      configured: true,
+      enabled: true,
+      online: true,
+      message: "Configured. Live health probes are disabled to protect the SolanaTracker request budget."
+    };
   },
 
   async getTokenInfo(tokenAddress: string) {
@@ -185,8 +202,7 @@ export const solanaTrackerClient = {
     if (!enabled()) return [];
     const results = await Promise.allSettled([
       this.getFirstBuyers(tokenAddress),
-      this.getTopTraders(tokenAddress),
-      this.getPnlTraders(tokenAddress)
+      this.getTopTraders(tokenAddress)
     ]);
     return uniqueWallets(results.flatMap((result) => result.status === "fulfilled" ? result.value : [])).slice(0, limit);
   }
