@@ -49,10 +49,6 @@ export function extractPostSignals(post: XPost): ExtractedPost {
   for (const symbol of cashtags) {
     narratives.push({ key: `token_${symbol.toLowerCase()}`, displayName: `$${symbol}`, category: "token" });
   }
-  for (const hashtag of hashtags) {
-    narratives.push({ key: `hashtag_${keyFor(hashtag)}`, displayName: `#${hashtag}`, category: "social" });
-  }
-
   const metrics = post.public_metrics ?? {};
   const engagement = (metrics.like_count ?? 0) + (metrics.reply_count ?? 0) * 2 +
     (metrics.retweet_count ?? 0) * 2 + (metrics.quote_count ?? 0) * 2;

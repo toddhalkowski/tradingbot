@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { env } from "../../config/env.js";
 import { prisma } from "../../db/client.js";
+import { pairRepository } from "../../db/repositories/pairRepository.js";
+import { tokenRepository } from "../../db/repositories/tokenRepository.js";
 import { dexScreenerClient } from "../../integrations/dexScreener/dexScreenerClient.js";
 import { normalizeDexPair } from "../../integrations/dexScreener/dexScreenerNormalizer.js";
 import type { NormalizedDexPair } from "../../integrations/dexScreener/dexScreenerTypes.js";
@@ -68,9 +70,16 @@ function uniqueCandidates(candidates: Candidate[]) {
 
 async function resolveCandidates(symbols: string[], addresses: string[]) {
   const candidates: Candidate[] = [];
+  const persistIfQualified = async (pair: NormalizedDexPair) => {
+    const candidate = candidateFromPair(pair);
+    candidates.push(candidate);
+    if (!candidate.passedBasicChecks) return;
+    const token = await tokenRepository.upsertToken(pair);
+    await pairRepository.upsertPair(pair, token.id);
+  };
   if (addresses.length) {
     const pairs = await dexScreenerClient.enrichTokenBatch("solana", addresses.slice(0, 10)).catch(() => []);
-    candidates.push(...pairs.map(candidateFromPair));
+    for (const pair of pairs) await persistIfQualified(pair);
   }
   for (const symbol of symbols.slice(0, 8)) {
     const pairs = await dexScreenerClient.searchPairs(`${symbol} solana`).catch(() => []);
@@ -78,7 +87,7 @@ async function resolveCandidates(symbols: string[], addresses: string[]) {
       .filter((pair) => pair.chainId === "solana" && pair.baseToken.symbol.toLowerCase() === symbol.toLowerCase())
       .map(normalizeDexPair)
       .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0));
-    if (exact[0]) candidates.push(candidateFromPair(exact[0]));
+    if (exact[0]) await persistIfQualified(exact[0]);
   }
   return uniqueCandidates(candidates);
 }
@@ -192,7 +201,10 @@ export const xNarrativeScannerService = {
             recentPostCount,
             score: scored.score,
             cashtags: narrative.cashtags,
-            tokenAddresses: narrative.tokenAddresses,
+            tokenAddresses: Array.from(new Set([
+              ...narrative.tokenAddresses,
+              ...candidates.map((candidate) => candidate.tokenAddress)
+            ])),
             candidateDataJson: candidates as unknown as Prisma.InputJsonValue,
             reasons: scored.reasons,
             scamFlags
