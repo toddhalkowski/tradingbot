@@ -73,7 +73,7 @@ export function getPaperTradingConfig(): PaperTradingConfig {
     maxPositionUsd,
     minPositionUsd,
     maxOpenPositions: Math.max(1, Math.floor(positive(env.paperMaxOpenPositions, 5))),
-    maxDailyBuys: Math.max(1, Math.floor(positive(env.paperMaxDailyBuys, 5))),
+    maxDailyBuys: Number.isFinite(env.paperMaxDailyBuys) ? Math.max(0, Math.floor(env.paperMaxDailyBuys)) : 5,
     maxDailyLossUsd: positive(env.paperMaxDailyLossUsd, 30),
     maxTotalExposureUsd: positive(env.paperMaxTotalExposureUsd, 100),
     buySlippageBps: Math.max(0, env.paperBuySlippageBps),

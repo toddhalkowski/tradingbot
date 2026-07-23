@@ -43,7 +43,7 @@ export const paperRiskService = {
     const exposure = Number(row.exposure?.toString() ?? 0);
     const realizedToday = Number(row.realizedToday?.toString() ?? 0);
     if (openCount >= input.config.maxOpenPositions) return { passed: false, reason: "Max open paper positions reached." };
-    if (buysToday >= input.config.maxDailyBuys) return { passed: false, reason: "Max daily paper buys reached." };
+    if (input.config.maxDailyBuys > 0 && buysToday >= input.config.maxDailyBuys) return { passed: false, reason: "Max daily paper buys reached." };
     if (exposure + input.positionSizeUsd > input.config.maxTotalExposureUsd) return { passed: false, reason: "Max total paper exposure reached." };
     if (realizedToday <= -Math.abs(input.config.maxDailyLossUsd)) return { passed: false, reason: "Daily paper loss limit reached." };
     return { passed: true };

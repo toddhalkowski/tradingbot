@@ -129,7 +129,7 @@ export function updateBuyStrategyRuntimeConfig(input: Partial<BuyStrategyConfig>
   if (input.minSmartWalletBuys30m !== undefined) safe.minSmartWalletBuys30m = Math.max(1, Math.floor(input.minSmartWalletBuys30m));
   if (input.minAvgSmartWalletScore !== undefined) safe.minAvgSmartWalletScore = Math.max(0, Math.min(100, input.minAvgSmartWalletScore));
   if (input.maxOpenPositions !== undefined) safe.maxOpenPositions = Math.max(1, Math.min(Math.floor(input.maxOpenPositions), 20));
-  if (input.maxBuysPerDay !== undefined) safe.maxBuysPerDay = Math.max(1, Math.min(Math.floor(input.maxBuysPerDay), 25));
+  if (input.maxBuysPerDay !== undefined) safe.maxBuysPerDay = Math.max(0, Math.min(Math.floor(input.maxBuysPerDay), 25));
   if (input.buyCooldownMinutes !== undefined) safe.buyCooldownMinutes = Math.max(1, Math.floor(input.buyCooldownMinutes));
   if (input.maxDailyLossUsd !== undefined) safe.maxDailyLossUsd = Math.max(1, input.maxDailyLossUsd);
 

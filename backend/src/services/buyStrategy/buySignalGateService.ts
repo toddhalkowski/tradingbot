@@ -41,7 +41,7 @@ export function evaluateHardGates(input: {
   if (pairBlacklist.has(pair.pairAddress.toLowerCase())) reject("pair_blacklisted", "Pair is blacklisted.");
   if (risk.hasOpenPosition) reject("existing_open_position", "There is already an open paper position for this token.");
   if (risk.openPositionCount >= config.maxOpenPositions) reject("max_open_positions", "Max open paper positions reached.");
-  if (risk.buysToday >= config.maxBuysPerDay) reject("max_daily_buys", "Max daily paper buys reached.");
+  if (config.maxBuysPerDay > 0 && risk.buysToday >= config.maxBuysPerDay) reject("max_daily_buys", "Max daily paper buys reached.");
   if (risk.dailyLossUsd >= config.maxDailyLossUsd) reject("daily_loss_limit", "Daily loss limit reached.");
   if (risk.portfolioExposureUsd >= config.maxPortfolioMemeExposureUsd) reject("portfolio_exposure_limit", "Paper portfolio meme exposure limit reached.");
   if (risk.duplicateIdentityRisk) {
