@@ -1,6 +1,6 @@
 import { env } from "../config/env.js";
 import { telegramClient } from "../integrations/telegram/telegramClient.js";
-import type { ParsedWalletEvent } from "../integrations/quicknode/quickNodeTypes.js";
+import type { ParsedWalletEvent } from "../integrations/solanaRead/solanaReadTypes.js";
 import type { NormalizedDexPair } from "../integrations/dexScreener/dexScreenerTypes.js";
 import { compactUsd } from "../utils/numberFormat.js";
 import { shortSolanaAddress } from "../utils/solanaAddress.js";

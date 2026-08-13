@@ -42,5 +42,24 @@ export const tokenRepository = {
         }
       }
     });
+  },
+
+  async activeLatest(limit = 100) {
+    const rows = await neonClient.$queryRaw<Array<{ id: string }>>`
+      SELECT token.id
+      FROM tokens token
+      JOIN candidate_pool_memberships membership ON membership.token_address = token.token_address
+      WHERE membership.state IN ('WARMING_UP', 'ACTIVE_QUALIFIED', 'TRADE_PROTECTED')
+      ORDER BY membership.updated_at DESC, token.updated_at DESC
+      LIMIT ${limit}
+    `;
+    if (!rows.length) return [];
+    const ids = rows.map((row) => row.id);
+    const tokens = await neonClient.token.findMany({
+      where: { id: { in: ids } },
+      include: { pairs: { orderBy: { updatedAt: "desc" }, take: 1 } }
+    });
+    const order = new Map(ids.map((id, index) => [id, index]));
+    return tokens.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   }
 };

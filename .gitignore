@@ -9,6 +9,7 @@ frontend/out/
 
 # Backend build output
 backend/dist/
+backend/.next/
 
 # Environment files
 .env

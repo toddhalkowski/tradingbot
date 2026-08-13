@@ -52,6 +52,17 @@ export const featureAttributionService = {
       rows.push({ ...outcome, featureName: "pair_age_bucket", featureBucket: bucketPairAge(Number(market.pairAgeMinutes ?? 0) || null) });
       rows.push({ ...outcome, featureName: "smart_wallet_confirmation", featureBucket: String(smartWallet.strongestWalletLabel ?? "none") });
       rows.push({ ...outcome, featureName: "momentum_5m", featureBucket: Number(market.priceChange5m ?? 0) > 80 ? "overextended" : Number(market.priceChange5m ?? 0) > 10 ? "strong" : "quiet" });
+      rows.push({ ...outcome, featureName: "rolling_market_regime", featureBucket: String(market.rollingRegime ?? "unknown") });
+      rows.push({ ...outcome, featureName: "order_flow_quality", featureBucket: String(market.orderFlowQuality ?? "unknown") });
+      rows.push({
+        ...outcome,
+        featureName: "contextual_confidence",
+        featureBucket: Number(market.contextualConfidencePercent ?? 0) >= 70
+          ? "high"
+          : Number(market.contextualConfidencePercent ?? 0) >= 55
+            ? "moderate"
+            : "low"
+      });
     }
     return rows;
   },

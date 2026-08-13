@@ -11,7 +11,23 @@ type WebSocketLike = {
 
 const OPEN = 1;
 
-export class QuickNodeWebSocketManager {
+function configuredWebSocketUrl() {
+  if (!env.enableSolanaReadWebSocket) return undefined;
+  if (env.heliusApiKey) {
+    return `wss://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(env.heliusApiKey)}`;
+  }
+  return env.solanaReadWssUrl ??
+    (env.enableQuickNodeRpc ? env.quickNodeSolanaWssUrl : undefined);
+}
+
+function webSocketProvider() {
+  if (env.heliusApiKey) return "helius";
+  if (env.solanaReadWssUrl) return "solana-read-wss";
+  if (env.enableQuickNodeRpc && env.quickNodeSolanaWssUrl) return "quicknode";
+  return null;
+}
+
+export class SolanaReadWebSocketManager {
   private socket?: WebSocketLike;
   private callbacks = new Map<string, WalletLogCallback>();
   private subscriptionIds = new Map<number, string>();
@@ -20,12 +36,13 @@ export class QuickNodeWebSocketManager {
   private connected = false;
 
   isConfigured() {
-    return Boolean(env.quickNodeSolanaWssUrl);
+    return Boolean(configuredWebSocketUrl());
   }
 
   getStatus() {
     return {
       configured: this.isConfigured(),
+      provider: webSocketProvider(),
       connected: this.connected,
       activeSubscriptions: this.callbacks.size,
       subscriptionIds: Array.from(this.subscriptionIds.keys())
@@ -38,24 +55,24 @@ export class QuickNodeWebSocketManager {
 
     const WebSocketCtor = globalThis.WebSocket as unknown as (new (url: string) => WebSocketLike) | undefined;
     if (!WebSocketCtor) {
-      logger.warn("QuickNode WebSocket unavailable in this Node runtime.");
+      logger.warn("Solana read WebSocket unavailable in this Node runtime.");
       return;
     }
 
-    this.socket = new WebSocketCtor(env.quickNodeSolanaWssUrl as string);
+    this.socket = new WebSocketCtor(configuredWebSocketUrl() as string);
     this.socket.addEventListener("open", () => {
       this.connected = true;
-      logger.info("QuickNode WebSocket connected.");
+      logger.info("Solana read WebSocket connected.", { provider: webSocketProvider() });
       for (const address of this.callbacks.keys()) this.sendSubscribe(address);
     });
     this.socket.addEventListener("close", () => {
       this.connected = false;
       this.subscriptionIds.clear();
-      logger.warn("QuickNode WebSocket disconnected.");
+      logger.warn("Solana read WebSocket disconnected.", { provider: webSocketProvider() });
     });
     this.socket.addEventListener("error", () => {
       this.connected = false;
-      logger.warn("QuickNode WebSocket error.");
+      logger.warn("Solana read WebSocket error.", { provider: webSocketProvider() });
     });
     this.socket.addEventListener("message", (event) => this.handleMessage(event.data));
   }
@@ -141,4 +158,7 @@ export class QuickNodeWebSocketManager {
   }
 }
 
-export const quickNodeWebSocketManager = new QuickNodeWebSocketManager();
+export const solanaReadWebSocketManager = new SolanaReadWebSocketManager();
+// Temporary compatibility alias for older scripts. Runtime code uses the
+// provider-neutral export above.
+export const quickNodeWebSocketManager = solanaReadWebSocketManager;

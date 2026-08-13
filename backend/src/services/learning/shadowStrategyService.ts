@@ -4,10 +4,25 @@ import { shadowStrategyResultRepository } from "../../db/repositories/shadowStra
 import { strategyConfigVersionRepository } from "../../db/repositories/strategyConfigVersionRepository.js";
 import { strategyImprovementSuggestionRepository } from "../../db/repositories/strategyImprovementSuggestionRepository.js";
 import { logger } from "../../utils/logger.js";
+import { strategyRuntimeConfigService } from "./strategyRuntimeConfigService.js";
+import { applySuggestionToRuntime, replayEntryDecision } from "./strategyDecisionReplayService.js";
 
 function setNestedConfig(configJson: Record<string, unknown>, parameterName: string, value: unknown) {
   const next = JSON.parse(JSON.stringify(configJson)) as Record<string, unknown>;
-  const buyStrategy = { ...((next.buyStrategy as Record<string, unknown>) ?? {}) };
+  const sellAliases: Record<string, string> = {
+    TRAILING_STOP_ACTIVATION_PERCENT: "trailingStopActivationPercent",
+    TRAILING_STOP_DISTANCE_PERCENT: "trailingStopDistancePercent"
+  };
+  if (sellAliases[parameterName]) {
+    const runtimeOverrides = { ...((next.runtimeOverrides as Record<string, unknown>) ?? {}) };
+    const paperTrading = { ...((runtimeOverrides.paperTrading as Record<string, unknown>) ?? {}) };
+    paperTrading[sellAliases[parameterName]] = value;
+    runtimeOverrides.paperTrading = paperTrading;
+    next.runtimeOverrides = runtimeOverrides;
+    return next;
+  }
+  const runtimeOverrides = { ...((next.runtimeOverrides as Record<string, unknown>) ?? {}) };
+  const buyStrategy = { ...((runtimeOverrides.buyStrategy as Record<string, unknown>) ?? {}) };
   const key = parameterName
     .toLowerCase()
     .replace(/^min_/, "min_")
@@ -22,7 +37,8 @@ function setNestedConfig(configJson: Record<string, unknown>, parameterName: str
     MIN_SMART_WALLET_BUYS_30M: "minSmartWalletBuys30m"
   };
   buyStrategy[aliases[parameterName] ?? key] = value;
-  next.buyStrategy = buyStrategy;
+  runtimeOverrides.buyStrategy = buyStrategy;
+  next.runtimeOverrides = runtimeOverrides;
   return next;
 }
 
@@ -33,6 +49,13 @@ export const shadowStrategyService = {
     const suggestion = await strategyImprovementSuggestionRepository.find(suggestionId);
     if (!suggestion) throw new Error("Strategy suggestion not found.");
     const active = await strategyConfigVersionRepository.ensureActiveDefault();
+    const runtime = await strategyRuntimeConfigService.resolve();
+    const replayRuntime = applySuggestionToRuntime({
+      parameterName: suggestion.parameterName,
+      suggestedValue: suggestion.suggestedValue,
+      buyStrategy: runtime.buyStrategy,
+      paperTrading: runtime.paperTrading
+    });
     const shadowConfigJson = setNestedConfig(active.configJson, suggestion.parameterName, suggestion.suggestedValue);
     const shadow = await strategyConfigVersionRepository.createDraft({
       name: `Shadow ${suggestion.parameterName}`,
@@ -47,25 +70,39 @@ export const shadowStrategyService = {
     const signals = await buySignalRepository.list({ limit: learning.shadowTestMinSignals });
     const results = [];
     for (const signal of signals) {
-      const activeWouldBuy = signal.recommendation === "BUY_NOW";
-      const thresholdBump = suggestion.parameterName === "MIN_LIQUIDITY_USD" && signal.liquidityUsd !== null && Number(signal.liquidityUsd) < Number(suggestion.suggestedValue);
-      const shadowWouldBuy = activeWouldBuy && !thresholdBump;
+      const activeReplay = replayEntryDecision({
+        decisionContextJson: signal.decisionContextJson,
+        buyStrategy: runtime.buyStrategy,
+        paperTrading: runtime.paperTrading
+      });
+      const shadowReplay = replayEntryDecision({
+        decisionContextJson: signal.decisionContextJson,
+        buyStrategy: replayRuntime.buyStrategy,
+        paperTrading: replayRuntime.paperTrading
+      });
+      if (!activeReplay.complete || !shadowReplay.complete) continue;
+      const activeWouldBuy = activeReplay.paperEligible;
+      const shadowWouldBuy = shadowReplay.paperEligible;
       results.push(await shadowStrategyResultRepository.create({
         activeConfigVersionId: active.id,
         shadowConfigVersionId: shadow.id,
         tokenAddress: signal.tokenAddress,
         pairAddress: signal.pairAddress,
         buySignalId: signal.id,
-        activeDecision: signal.recommendation,
-        shadowDecision: shadowWouldBuy ? signal.recommendation : "REJECTED_BY_SHADOW_FILTER",
-        activeScore: signal.buyScore,
-        shadowScore: thresholdBump ? Math.max(0, signal.buyScore - 15) : signal.buyScore,
+        activeDecision: activeWouldBuy ? "BUY" : "REJECT_BY_REPLAY",
+        shadowDecision: shadowWouldBuy ? "BUY" : "REJECT_BY_REPLAY",
+        activeScore: activeReplay.buyScore,
+        shadowScore: shadowReplay.buyScore,
         activeWouldBuy,
         shadowWouldBuy,
         estimatedDifferenceJson: {
           parameterName: suggestion.parameterName,
           paperOnly: true,
-          note: "Shadow result does not create paper trades."
+          replayVersion: "complete-entry-decision-context-v1",
+          activeReplay,
+          shadowReplay,
+          activeStrategyHash: runtime.strategyHash,
+          note: "Both decisions were replayed from the identical persisted entry context; no paper trade was created."
         }
       }));
     }

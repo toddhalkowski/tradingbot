@@ -48,7 +48,8 @@ function coinWriteData(coin: Coin, reasons: string[], flags: {
     liquidity: coin.liquidity,
     volume24h: coin.volume24h,
     change24h: coin.change24h,
-    holderCount: coin.holderCount,
+    // Legacy non-null DB column; zero is storage-only and API mapping labels it unavailable.
+    holderCount: coin.holderCount ?? 0,
     smartWalletCount: coin.smartWalletCount,
     riskLevel: coin.riskLevel,
     boosts: coin.boosts ?? 0,
@@ -227,22 +228,25 @@ export const coinIngestionService = {
       )
       .map((coin) => coin.id);
 
-    if (idsToDelete.length === 0) {
-      return {
-        deleted: 0
-      };
-    }
-
-    const result = await prisma.coin.deleteMany({
-      where: {
-        id: {
-          in: idsToDelete
+    const legacyResult = idsToDelete.length === 0
+      ? { count: 0 }
+      : await prisma.coin.deleteMany({
+        where: {
+          id: {
+            in: idsToDelete
+          }
         }
-      }
-    });
+      });
+
+    // Discovery tokens are historical experiment evidence. Pool membership is
+    // archived separately; deleting token rows would cascade away pair context
+    // and make X/wallet/source attribution impossible to reproduce.
+    const discoveredTokensDeleted = 0;
 
     return {
-      deleted: result.count
+      deleted: legacyResult.count + discoveredTokensDeleted,
+      legacyCoinsDeleted: legacyResult.count,
+      discoveredTokensDeleted
     };
   }
 };

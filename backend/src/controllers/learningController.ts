@@ -9,6 +9,14 @@ export const getLearningStatus: RequestHandler = async (_req, res, next) => {
   }
 };
 
+export const getLearningHealth: RequestHandler = async (_req, res, next) => {
+  try {
+    res.json(await strategyLearningService.learningHealth());
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getLearningPerformance: RequestHandler = async (_req, res, next) => {
   try {
     res.json(await strategyLearningService.performance());
@@ -44,6 +52,22 @@ export const getWalletPerformance: RequestHandler = async (_req, res, next) => {
 export const getStrategySuggestions: RequestHandler = async (_req, res, next) => {
   try {
     res.json(await strategyLearningService.suggestions());
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getShadowExitPerformance: RequestHandler = async (_req, res, next) => {
+  try {
+    res.json(await strategyLearningService.shadowExitPerformance());
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getEntryRiskModels: RequestHandler = async (_req, res, next) => {
+  try {
+    res.json(await strategyLearningService.entryRiskModels());
   } catch (error) {
     next(error);
   }

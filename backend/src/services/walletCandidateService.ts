@@ -1,6 +1,6 @@
 import { env } from "../config/env.js";
 import { walletCandidateRepository, mapWalletCandidate } from "../db/repositories/walletCandidateRepository.js";
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
 import { isValidSolanaAddress, normalizeSolanaAddress } from "../utils/solanaAddress.js";
 
 export const walletCandidateService = {
@@ -24,10 +24,10 @@ export const walletCandidateService = {
   async evaluate(addressInput: string) {
     const address = normalizeSolanaAddress(addressInput);
     if (!isValidSolanaAddress(address)) throw new Error("Invalid Solana wallet address.");
-    if (!quickNodeClient.isConfigured()) throw new Error("QuickNode RPC is not configured.");
+    if (!solanaReadClient.isConfigured()) throw new Error("Solana read RPC is not configured.");
 
     const limit = Math.min(env.candidateEvaluationSignatureLimit, env.maxCandidateBackfillSignatures);
-    const signatures = await quickNodeClient.getSignaturesForAddress(address, { limit });
+    const signatures = await solanaReadClient.getSignaturesForAddress(address, { limit, priority: "QUALIFIED_WALLET" });
     const preliminaryScore = Math.min(100, Math.round((signatures.length / Math.max(limit, 1)) * 50));
     await walletCandidateRepository.updateEvaluation(address, {
       preliminaryScore,
@@ -40,7 +40,7 @@ export const walletCandidateService = {
   },
 
   async evaluateStoredCandidates() {
-    if (!quickNodeClient.isConfigured()) throw new Error("QuickNode RPC is not configured.");
+    if (!solanaReadClient.isConfigured()) throw new Error("Solana read RPC is not configured.");
     const candidates = await walletCandidateRepository.listForEvaluation(env.maxCandidatesEvaluatedPerRun);
     const { walletTrackingService } = await import("./walletTrackingService.js");
     const { walletRebalanceService } = await import("./walletRebalanceService.js");
@@ -58,7 +58,7 @@ export const walletCandidateService = {
       const walletRecord = await trackedWalletRepository.find(wallet.id);
       if (!walletRecord) continue;
 
-      const signatures = await quickNodeClient.getSignaturesForAddress(candidate.address, {
+      const signatures = await solanaReadClient.getSignaturesForAddress(candidate.address, {
         limit: Math.min(env.candidateEvaluationSignatureLimit, env.maxCandidateBackfillSignatures)
       }).catch(() => []);
 

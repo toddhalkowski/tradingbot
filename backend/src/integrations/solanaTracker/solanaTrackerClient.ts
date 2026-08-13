@@ -1,27 +1,11 @@
 import { env } from "../../config/env.js";
 import { isValidSolanaAddress } from "../../utils/solanaAddress.js";
 import type { SolanaTrackerHealth, SolanaTrackerTokenRisk, SolanaTrackerWalletCandidate } from "./solanaTrackerTypes.js";
+import { runtimeSafetyService } from "../../services/runtimeSafetyService.js";
 
 type RequestOptions = {
   timeoutMs?: number;
 };
-
-let dailyBudget = { day: "", used: 0 };
-
-function budgetState() {
-  const day = new Date().toISOString().slice(0, 10);
-  if (dailyBudget.day !== day) dailyBudget = { day, used: 0 };
-  return dailyBudget;
-}
-
-function reserveRequest() {
-  const budget = budgetState();
-  const limit = Math.max(0, Math.floor(env.solanaTrackerMaxRequestsPerDay));
-  if (limit === 0 || budget.used >= limit) {
-    throw new Error("SolanaTracker daily request budget exhausted.");
-  }
-  budget.used += 1;
-}
 
 function configured() {
   return Boolean(env.solanaTrackerApiKey);
@@ -33,7 +17,11 @@ function enabled() {
 
 async function fetchJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!configured()) throw new Error("SolanaTracker API key is not configured.");
-  reserveRequest();
+  const reserved = await runtimeSafetyService.reserveProviderRequest(
+    "solanatracker",
+    Math.max(0, Math.floor(env.solanaTrackerMaxRequestsPerDay))
+  );
+  if (!reserved) throw new Error("SolanaTracker daily request budget exhausted.");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? env.solanaTrackerTimeoutMs);
   try {
@@ -49,6 +37,9 @@ async function fetchJson<T>(path: string, options: RequestOptions = {}): Promise
       throw new Error(`SolanaTracker request failed: ${response.status}`);
     }
     return data as T;
+  } catch (error) {
+    await runtimeSafetyService.providerError("solanatracker", error).catch(() => undefined);
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -145,16 +136,47 @@ function normalizeRisk(data: unknown): SolanaTrackerTokenRisk {
   const object = asObject(data);
   const risk = asObject(object.risk ?? object.riskData ?? object.security);
   const holders = asObject(object.holders);
+  const creator = asObject(object.creator ?? object.deployer ?? risk.creator);
+  const insiders = asObject(object.insiders ?? object.connectedWallets ?? risk.insiders);
   const rawRisks = asArray(risk.risks ?? object.risks);
+  const risks = rawRisks.map((item) => {
+    const riskItem = asObject(item);
+    return stringFrom(riskItem.name, riskItem.type, riskItem.description, item) ?? null;
+  }).filter((item): item is string => Boolean(item));
+  const creatorHoldingPercent = numberFrom(
+    creator.percentage, creator.percent, creator.holdingPercent,
+    risk.creatorPercentage, risk.creatorHoldingPercent, object.creatorHoldingPercent
+  );
+  const connectedWalletCount = numberFrom(
+    insiders.count, insiders.walletCount, risk.connectedWalletCount,
+    risk.insiderWalletCount, object.connectedWalletCount
+  );
+  const connectedWalletPercent = numberFrom(
+    insiders.percentage, insiders.percent, insiders.totalPercent,
+    risk.connectedWalletPercent, risk.insiderPercentage, object.connectedWalletPercent
+  );
+  const creatorWarning = risks.some((item) => /creator|deployer/i.test(item));
+  const connectedWarning = risks.some((item) => /connected|insider|bundle|cluster|funded/i.test(item));
   return {
     riskScore: numberFrom(risk.score, risk.riskScore, object.riskScore),
     rugged: typeof risk.rugged === "boolean" ? risk.rugged : typeof object.rugged === "boolean" ? object.rugged : null,
-    risks: rawRisks.map((item) => {
-      const riskItem = asObject(item);
-      return stringFrom(riskItem.name, riskItem.type, riskItem.description, item) ?? null;
-    }).filter((item): item is string => Boolean(item)),
+    risks,
     holderCount: numberFrom(holders.total, holders.count, object.holderCount),
     topHolderPercent: numberFrom(risk.topHolderPercentage, risk.topHolderPercent, object.topHolderPercent),
+    creatorAddress: stringFrom(creator.address, creator.wallet, object.creatorAddress, object.deployerAddress),
+    creatorHoldingPercent,
+    creatorRisk: creatorWarning || (creatorHoldingPercent ?? 0) >= 10
+      ? "HIGH"
+      : (creatorHoldingPercent ?? 0) >= 5
+        ? "ELEVATED"
+        : creatorHoldingPercent !== null ? "LOW" : "UNKNOWN",
+    connectedWalletCount,
+    connectedWalletPercent,
+    connectedWalletRisk: connectedWarning || (connectedWalletPercent ?? 0) >= 20 || (connectedWalletCount ?? 0) >= 8
+      ? "HIGH"
+      : (connectedWalletPercent ?? 0) >= 10 || (connectedWalletCount ?? 0) >= 4
+        ? "ELEVATED"
+        : connectedWalletCount !== null || connectedWalletPercent !== null ? "LOW" : "UNKNOWN",
     raw: data
   };
 }

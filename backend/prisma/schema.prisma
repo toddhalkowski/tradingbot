@@ -122,6 +122,24 @@ model Token {
   @@map("tokens")
 }
 
+model CandidatePoolMembership {
+  tokenAddress       String   @id @map("token_address")
+  state              String   @default("WARMING_UP")
+  primaryLane        String   @default("REGULAR") @map("primary_lane")
+  source             String   @default("LEGACY")
+  sourceMetadataJson Json     @default("{}") @map("source_metadata_json")
+  activatedAt        DateTime @default(now()) @map("activated_at")
+  lastAdmittedAt     DateTime @default(now()) @map("last_admitted_at")
+  archivedAt         DateTime? @map("archived_at")
+  leaveReason        String?  @map("leave_reason")
+  snapshotReadyAt    DateTime? @map("snapshot_ready_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([state, updatedAt])
+  @@index([primaryLane, state])
+  @@map("candidate_pool_memberships")
+}
+
 model DexPair {
   id              String   @id @default(uuid()) @db.Uuid
   chainId         String   @map("chain_id")
@@ -366,6 +384,7 @@ model TrackedWallet {
   lastRankedAt    DateTime? @map("last_ranked_at")
   lastPromotedAt  DateTime? @map("last_promoted_at")
   lastDemotedAt   DateTime? @map("last_demoted_at")
+  shadowQualifiedAt DateTime? @map("shadow_qualified_at")
   dataQualityScore Int     @default(0) @map("data_quality_score")
   memeTradeCount  Int      @default(0) @map("meme_trade_count")
   profitableTradeCount Int @default(0) @map("profitable_trade_count")
@@ -378,8 +397,15 @@ model TrackedWallet {
   staleDays       Int?     @map("stale_days")
   parserConfidenceAvg Int? @map("parser_confidence_avg")
   lastSignature   String?  @map("last_signature")
+  pollContinuationBeforeSignature String? @map("poll_continuation_before_signature")
+  pollPendingNewestSignature String? @map("poll_pending_newest_signature")
   lastBackfilledAt DateTime? @map("last_backfilled_at")
   lastSeenAt      DateTime? @map("last_seen_at")
+  lastSuccessfulPollAt DateTime? @map("last_successful_poll_at")
+  lastPollFailedAt DateTime? @map("last_poll_failed_at")
+  providerHealthStatus String @default("UNTESTED") @map("provider_health_status")
+  learningPollStartedAt DateTime? @map("learning_poll_started_at")
+  learningSuccessfulPollCount Int @default(0) @map("learning_successful_poll_count")
   solBalance      Decimal? @map("sol_balance") @db.Decimal(30, 12)
   totalTrades     Int      @default(0) @map("total_trades")
   winRate         Decimal? @map("win_rate") @db.Decimal(8, 4)
@@ -532,7 +558,7 @@ model WalletTrackingMetric {
   id                  String   @id @default(uuid()) @db.Uuid
   walletId            String?  @map("wallet_id") @db.Uuid
   eventSignature      String?  @map("event_signature")
-  quicknodeFetchMs    Int      @default(0) @map("quicknode_fetch_ms")
+  rpcFetchMs          Int      @default(0) @map("rpc_fetch_ms")
   parseMs             Int      @default(0) @map("parse_ms")
   dexEnrichmentMs     Int      @default(0) @map("dex_enrichment_ms")
   telegramMs          Int      @default(0) @map("telegram_ms")
@@ -568,6 +594,7 @@ model PaperPosition {
   paperAccountId     String?  @map("paper_account_id") @db.Uuid
   buySignalId        String?  @map("buy_signal_id") @db.Uuid
   sourceWallet       String   @map("source_wallet")
+  strategyLane       String   @default("V3") @map("strategy_lane")
   tokenAddress       String   @map("token_address")
   pairAddress        String   @map("pair_address")
   tokenName          String?  @map("token_name")
@@ -626,6 +653,7 @@ model PaperPosition {
   @@index([sourceWallet])
   @@index([entryTs])
   @@index([paperAccountId])
+  @@index([strategyLane, status])
   @@index([buySignalId])
   @@index([openedAt])
   @@map("paper_positions")
@@ -740,6 +768,7 @@ model BuySignal {
   suggestedPositionUsd            Decimal? @map("suggested_position_usd") @db.Decimal(24, 2)
   status                          String   @default("preview")
   rejectionReason                 String?  @map("rejection_reason")
+  decisionContextJson             Json?    @map("decision_context_json")
   priceUsd                        Decimal? @map("price_usd") @db.Decimal(24, 12)
   marketCap                       Decimal? @map("market_cap") @db.Decimal(24, 2)
   fdv                             Decimal? @db.Decimal(24, 2)
@@ -786,7 +815,7 @@ model BuySignal {
   plannedMoonbagPercent           Decimal  @default(10) @map("planned_moonbag_percent") @db.Decimal(8, 4)
   createdAt                       DateTime @default(now()) @map("created_at")
   updatedAt                       DateTime @updatedAt @map("updated_at")
-  paperTradeStatus                String   @default("NOT_PROCESSED") @map("paper_trade_status")
+  paperTradeStatus                String   @default("AWAITING_PAPER_EVALUATION") @map("paper_trade_status")
   paperPositionId                 String?  @map("paper_position_id") @db.Uuid
   paperProcessedAt                DateTime? @map("paper_processed_at")
   reasons                         BuySignalReason[]
@@ -869,7 +898,7 @@ model PaperTrade {
 
 model PaperAccount {
   id                  String   @id @default(uuid()) @db.Uuid
-  name                String   @default("Default Paper Account")
+  name                String   @unique @default("Default Paper Account")
   startingBalanceUsd  Decimal  @default(250) @map("starting_balance_usd") @db.Decimal(24, 2)
   cashBalanceUsd      Decimal  @default(250) @map("cash_balance_usd") @db.Decimal(24, 2)
   openPositionValueUsd Decimal @default(0) @map("open_position_value_usd") @db.Decimal(24, 2)
@@ -887,8 +916,23 @@ model PaperAccount {
   positions           PaperPosition[]
   orders              PaperOrder[]
   metrics             PaperTradeMetric[]
+  capitalAdjustments  PaperCapitalAdjustment[]
 
   @@map("paper_accounts")
+}
+
+model PaperCapitalAdjustment {
+  id                String   @id @default(uuid()) @db.Uuid
+  paperAccountId    String   @map("paper_account_id") @db.Uuid
+  adjustmentType    String   @default("PAPER_CAPITAL_ADJUSTMENT") @map("adjustment_type")
+  amountUsd         Decimal  @map("amount_usd") @db.Decimal(24, 2)
+  reason            String
+  metadataJson      Json?    @map("metadata_json")
+  createdAt         DateTime @default(now()) @map("created_at")
+  paperAccount      PaperAccount @relation(fields: [paperAccountId], references: [id], onDelete: Cascade)
+
+  @@index([paperAccountId, createdAt])
+  @@map("paper_capital_adjustments")
 }
 
 model PaperOrder {
@@ -903,13 +947,19 @@ model PaperOrder {
   tokenSymbol           String?  @map("token_symbol")
   side                  String
   orderType             String   @default("PAPER_MARKET") @map("order_type")
-  status                String   @default("PENDING")
+  status                String   @default("PENDING_EXECUTION")
   requestedSizeUsd      Decimal? @map("requested_size_usd") @db.Decimal(24, 2)
   requestedTokenAmount  Decimal? @map("requested_token_amount") @db.Decimal(40, 12)
   marketPriceUsd        Decimal? @map("market_price_usd") @db.Decimal(24, 12)
   simulatedFillPriceUsd Decimal? @map("simulated_fill_price_usd") @db.Decimal(24, 12)
   simulatedSlippageBps  Int      @default(0) @map("simulated_slippage_bps")
   simulatedFeeUsd       Decimal? @map("simulated_fee_usd") @db.Decimal(24, 2)
+  fillRatio             Decimal? @map("fill_ratio") @db.Decimal(8, 6)
+  quoteAgeMs            Int?     @map("quote_age_ms")
+  priceImpactBps        Int      @default(0) @map("price_impact_bps")
+  networkFeeUsd         Decimal  @default(0) @map("network_fee_usd") @db.Decimal(24, 4)
+  routingFeeUsd         Decimal  @default(0) @map("routing_fee_usd") @db.Decimal(24, 4)
+  executionDetailsJson  Json?    @map("execution_details_json")
   filledSizeUsd         Decimal? @map("filled_size_usd") @db.Decimal(24, 2)
   filledTokenAmount     Decimal? @map("filled_token_amount") @db.Decimal(40, 12)
   rejectionReason       String?  @map("rejection_reason")
@@ -942,13 +992,90 @@ model PaperFill {
   slippageBps       Int      @default(0) @map("slippage_bps")
   marketPriceUsd    Decimal  @map("market_price_usd") @db.Decimal(24, 12)
   marketSnapshotJson Json?   @map("market_snapshot_json")
+  priceImpactBps    Int      @default(0) @map("price_impact_bps")
+  networkFeeUsd     Decimal  @default(0) @map("network_fee_usd") @db.Decimal(24, 4)
+  routingFeeUsd     Decimal  @default(0) @map("routing_fee_usd") @db.Decimal(24, 4)
+  fillRatio         Decimal  @default(1) @map("fill_ratio") @db.Decimal(8, 6)
+  executionDetailsJson Json? @map("execution_details_json")
   filledAt          DateTime @default(now()) @map("filled_at")
   createdAt         DateTime @default(now()) @map("created_at")
   paperOrder        PaperOrder @relation(fields: [paperOrderId], references: [id], onDelete: Cascade)
   paperPosition     PaperPosition? @relation(fields: [paperPositionId], references: [id], onDelete: SetNull)
+  notificationOutbox NotificationOutbox[]
+  quoteCalibration ExecutionQuoteCalibration?
 
   @@index([paperPositionId])
   @@map("paper_fills")
+}
+
+model ExecutionQuoteCalibration {
+  id                         String    @id @default(uuid()) @db.Uuid
+  paperFillId                String    @unique @map("paper_fill_id") @db.Uuid
+  paperOrderId               String    @map("paper_order_id") @db.Uuid
+  paperPositionId            String?   @map("paper_position_id") @db.Uuid
+  strategyLane               String?   @map("strategy_lane")
+  side                       String
+  tokenAddress               String    @map("token_address")
+  quoteTokenSymbol           String?   @map("quote_token_symbol")
+  requestedNotionalUsd       Decimal   @map("requested_notional_usd") @db.Decimal(24, 6)
+  requestedTokenAmount       Decimal?  @map("requested_token_amount") @db.Decimal(40, 12)
+  marketPriceUsd             Decimal   @map("market_price_usd") @db.Decimal(24, 12)
+  priceNative                Decimal?  @map("price_native") @db.Decimal(30, 18)
+  simulatedSlippageBps       Int       @map("simulated_slippage_bps")
+  simulatedPriceImpactBps    Int       @map("simulated_price_impact_bps")
+  status                     String    @default("PENDING")
+  provider                   String    @default("JUPITER_KEYLESS")
+  inputMint                  String?   @map("input_mint")
+  outputMint                 String?   @map("output_mint")
+  inputAmountRaw             String?   @map("input_amount_raw")
+  quotedOutputAmountRaw      String?   @map("quoted_output_amount_raw")
+  tokenDecimals              Int?      @map("token_decimals")
+  quotedFillPriceUsd         Decimal?  @map("quoted_fill_price_usd") @db.Decimal(24, 12)
+  quotedEffectiveSlippageBps Int?      @map("quoted_effective_slippage_bps")
+  quotedPriceImpactBps       Int?      @map("quoted_price_impact_bps")
+  slippageErrorBps           Int?      @map("slippage_error_bps")
+  priceImpactErrorBps        Int?      @map("price_impact_error_bps")
+  routeCount                 Int?      @map("route_count")
+  quoteContextSlot           BigInt?   @map("quote_context_slot")
+  quoteLatencyMs             Int?      @map("quote_latency_ms")
+  quoteJson                  Json?     @map("quote_json")
+  failureReason              String?   @map("failure_reason")
+  attemptedAt                DateTime? @map("attempted_at")
+  completedAt                DateTime? @map("completed_at")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
+  paperFill                  PaperFill @relation(fields: [paperFillId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([strategyLane, side, createdAt])
+  @@map("execution_quote_calibrations")
+}
+
+model NotificationOutbox {
+  id                String    @id @default(uuid()) @db.Uuid
+  channel           String    @default("TELEGRAM")
+  eventType         String    @map("event_type")
+  dedupeKey         String    @unique @map("dedupe_key")
+  message           String
+  payloadJson       Json?     @map("payload_json")
+  status            String    @default("PENDING")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  availableAt       DateTime  @default(now()) @map("available_at")
+  lockedAt          DateTime? @map("locked_at")
+  deliveredAt       DateTime? @map("delivered_at")
+  telegramMessageId String?   @map("telegram_message_id")
+  telegramChatId    String?   @map("telegram_chat_id")
+  lastError         String?   @map("last_error")
+  paperOrderId      String?   @map("paper_order_id") @db.Uuid
+  paperFillId       String?   @map("paper_fill_id") @db.Uuid
+  paperPositionId   String?   @map("paper_position_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  paperFill         PaperFill? @relation(fields: [paperFillId], references: [id], onDelete: SetNull)
+
+  @@index([status, availableAt, createdAt])
+  @@index([paperPositionId, createdAt])
+  @@map("notification_outbox")
 }
 
 model PaperSellPlan {
@@ -973,6 +1100,14 @@ model PaperSellPlan {
   takeProfit3HitAt               DateTime? @map("take_profit_3_hit_at")
   moonbagPercent                 Decimal  @default(10) @map("moonbag_percent") @db.Decimal(8, 4)
   moonbagEnabled                 Boolean  @default(true) @map("moonbag_enabled")
+  exitTemplateName               String?  @map("exit_template_name")
+  exitPolicySchemaVersion        String?  @map("exit_policy_schema_version")
+  exitPolicyHash                 String?  @map("exit_policy_hash")
+  exitSelectionFactorsJson       Json?    @map("exit_selection_factors_json")
+  exitSelectionReasonsJson       Json?    @map("exit_selection_reasons_json")
+  failedBreakoutExitPercent      Decimal? @map("failed_breakout_exit_percent") @db.Decimal(8, 4)
+  postTp1FloorPercent            Decimal? @map("post_tp1_floor_percent") @db.Decimal(8, 4)
+  liquidityDeteriorationExitPercent Decimal? @map("liquidity_deterioration_exit_percent") @db.Decimal(8, 4)
   maxHoldMinutes                 Int      @default(1440) @map("max_hold_minutes")
   createdAt                      DateTime @default(now()) @map("created_at")
   updatedAt                      DateTime @updatedAt @map("updated_at")
@@ -1132,11 +1267,39 @@ model StrategyLearningRun {
   acceptedSuggestionCount  Int       @default(0) @map("accepted_suggestion_count")
   rejectedSuggestionCount  Int       @default(0) @map("rejected_suggestion_count")
   notes                    String?
+  resultJson               Json?     @map("result_json")
+  strategyHash             String?   @map("strategy_hash")
+  featureSchemaVersion     String?   @map("feature_schema_version")
+  datasetHash              String?   @map("dataset_hash")
   createdAt                DateTime  @default(now()) @map("created_at")
 
   @@index([startedAt])
   @@index([status])
   @@map("strategy_learning_runs")
+}
+
+model V8PaperDecision {
+  id                      String   @id @default(uuid()) @db.Uuid
+  strategyConfigVersionId String   @map("strategy_config_version_id") @db.Uuid
+  paperAccountId          String?  @map("paper_account_id") @db.Uuid
+  buySignalId             String?  @map("buy_signal_id") @db.Uuid
+  paperPositionId         String?  @map("paper_position_id") @db.Uuid
+  tokenAddress            String   @map("token_address")
+  pairAddress             String   @map("pair_address")
+  decisionStatus          String   @map("decision_status")
+  executionStatus         String?  @map("execution_status")
+  evaluationJson          Json     @map("evaluation_json")
+  decisionSchemaVersion   String   @map("decision_schema_version")
+  strategyHash            String   @map("strategy_hash")
+  entryRuleHash           String   @map("entry_rule_hash")
+  exitPolicyHash          String   @map("exit_policy_hash")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([createdAt])
+  @@index([decisionSchemaVersion, decisionStatus, executionStatus])
+  @@index([tokenAddress, createdAt])
+  @@map("v8_paper_decisions")
 }
 
 model StrategyPerformanceMetric {
@@ -1272,12 +1435,42 @@ model XApiUsageMonth {
   month            String   @unique
   postReads        Int      @default(0) @map("post_reads")
   countRequests    Int      @default(0) @map("count_requests")
+  userReads        Int      @default(0) @map("user_reads")
   estimatedCostUsd Decimal  @default(0) @map("estimated_cost_usd") @db.Decimal(12, 4)
   scanCount        Int      @default(0) @map("scan_count")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("x_api_usage_months")
+}
+
+model XCuratedAccountIdentity {
+  id                   String    @id @default(uuid()) @db.Uuid
+  configuredUsername   String    @unique @map("configured_username")
+  stableAuthorId       String?   @map("stable_author_id")
+  currentUsername      String?   @map("current_username")
+  displayName          String?   @map("display_name")
+  role                 String
+  resolutionStatus     String    @default("UNRESOLVED") @map("resolution_status")
+  accountCreatedAt     DateTime? @map("account_created_at")
+  verified             Boolean?
+  identityVerified     Boolean?  @map("identity_verified")
+  verifiedType         String?   @map("verified_type")
+  protected            Boolean?
+  followersCount       Int?      @map("followers_count")
+  followingCount       Int?      @map("following_count")
+  tweetCount           Int?      @map("tweet_count")
+  listedCount          Int?      @map("listed_count")
+  firstResolvedAt      DateTime? @map("first_resolved_at")
+  lastVerifiedAt       DateTime? @map("last_verified_at")
+  mismatchDetectedAt   DateTime? @map("mismatch_detected_at")
+  resolutionError      String?   @map("resolution_error")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@unique([stableAuthorId])
+  @@index([role, resolutionStatus])
+  @@map("x_curated_account_identities")
 }
 
 model XNarrativeScan {
@@ -1307,6 +1500,17 @@ model XNarrativePost {
   replyCount      Int      @default(0) @map("reply_count")
   repostCount     Int      @default(0) @map("repost_count")
   quoteCount      Int      @default(0) @map("quote_count")
+  postType        String   @default("ORIGINAL") @map("post_type")
+  conversationId  String?  @map("conversation_id")
+  repliedToAccountId String? @map("replied_to_account_id")
+  quotedAccountId String?   @map("quoted_account_id")
+  mentionedAccountIds String[] @default([]) @map("mentioned_account_ids")
+  mentionedUsernames String[] @default([]) @map("mentioned_usernames")
+  referencedPostIds String[] @default([]) @map("referenced_post_ids")
+  coordinationFlags String[] @default([]) @map("coordination_flags")
+  linkDomains      String[] @default([]) @map("link_domains")
+  linkFingerprints String[] @default([]) @map("link_fingerprints")
+  linkSafetyFlags  String[] @default([]) @map("link_safety_flags")
   cashtags        String[] @default([])
   hashtags        String[] @default([])
   tokenAddresses  String[] @default([]) @map("token_addresses")
@@ -1316,7 +1520,40 @@ model XNarrativePost {
 
   @@index([authorId])
   @@index([postCreatedAt])
+  @@index([postType])
+  @@index([conversationId])
   @@map("x_narrative_posts")
+}
+
+model XTokenConvergenceObservation {
+  id                       String   @id @default(uuid()) @db.Uuid
+  tokenAddress             String   @map("token_address")
+  windowStartedAt          DateTime @map("window_started_at")
+  windowEndedAt            DateTime @map("window_ended_at")
+  windowMinutes            Int      @map("window_minutes")
+  mentionCount             Int      @default(0) @map("mention_count")
+  uniqueAuthorCount        Int      @default(0) @map("unique_author_count")
+  independentAuthorCount   Int      @default(0) @map("independent_author_count")
+  excludedReplyQuoteCount  Int      @default(0) @map("excluded_reply_quote_count")
+  duplicateTextPenalty     Decimal  @default(0) @map("duplicate_text_penalty") @db.Decimal(8, 4)
+  sharedLinkPenalty        Decimal  @default(0) @map("shared_link_penalty") @db.Decimal(8, 4)
+  reputationWeightedScore  Decimal  @default(0) @map("reputation_weighted_score") @db.Decimal(10, 4)
+  convergenceScore         Decimal  @default(0) @map("convergence_score") @db.Decimal(10, 4)
+  relativeToBreakout       String   @default("UNKNOWN") @map("relative_to_breakout")
+  authorIds                String[] @default([]) @map("author_ids")
+  independentAuthorIds     String[] @default([]) @map("independent_author_ids")
+  postIds                  String[] @default([]) @map("post_ids")
+  repeatedLinkDomains      String[] @default([]) @map("repeated_link_domains")
+  evidenceFlags            String[] @default([]) @map("evidence_flags")
+  evidenceMode             String   @default("SHADOW_ONLY") @map("evidence_mode")
+  measurementVersion       String   @default("exact-mint-convergence-v1") @map("measurement_version")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@unique([tokenAddress, windowEndedAt])
+  @@index([tokenAddress, windowEndedAt])
+  @@index([createdAt])
+  @@map("x_token_convergence_observations")
 }
 
 model XNarrativeSnapshot {
@@ -1351,21 +1588,75 @@ model XProfileTokenCall {
   tokenAddress       String    @map("token_address")
   tokenSymbol        String?   @map("token_symbol")
   mentionedAt        DateTime  @map("mentioned_at")
+  observedAt         DateTime  @default(now()) @map("observed_at")
   entryPriceUsd      Decimal?  @map("entry_price_usd") @db.Decimal(24, 12)
   entryLiquidityUsd  Decimal?  @map("entry_liquidity_usd") @db.Decimal(24, 2)
+  postingPriceUsd    Decimal?  @map("posting_price_usd") @db.Decimal(24, 12)
+  postingLiquidityUsd Decimal? @map("posting_liquidity_usd") @db.Decimal(24, 2)
+  postingMarketObservedAt DateTime? @map("posting_market_observed_at")
+  postingAnchorDistanceSeconds Int? @map("posting_anchor_distance_seconds")
+  return5mPercent    Decimal?  @map("return_5m_percent") @db.Decimal(12, 4)
+  return15mPercent   Decimal?  @map("return_15m_percent") @db.Decimal(12, 4)
   return1hPercent    Decimal?  @map("return_1h_percent") @db.Decimal(12, 4)
   return6hPercent    Decimal?  @map("return_6h_percent") @db.Decimal(12, 4)
   return24hPercent   Decimal?  @map("return_24h_percent") @db.Decimal(12, 4)
+  netReturn5mPercent Decimal?  @map("net_return_5m_percent") @db.Decimal(12, 4)
+  netReturn15mPercent Decimal? @map("net_return_15m_percent") @db.Decimal(12, 4)
+  netReturn1hPercent Decimal?  @map("net_return_1h_percent") @db.Decimal(12, 4)
+  netReturn6hPercent Decimal?  @map("net_return_6h_percent") @db.Decimal(12, 4)
+  netReturn24hPercent Decimal? @map("net_return_24h_percent") @db.Decimal(12, 4)
+  executionCostMeasurementVersion String? @map("execution_cost_measurement_version")
+  exitLiquiditySufficient5m Boolean? @map("exit_liquidity_sufficient_5m")
+  exitLiquiditySufficient15m Boolean? @map("exit_liquidity_sufficient_15m")
+  exitLiquiditySufficient1h Boolean? @map("exit_liquidity_sufficient_1h")
+  exitLiquiditySufficient6h Boolean? @map("exit_liquidity_sufficient_6h")
+  exitLiquiditySufficient24h Boolean? @map("exit_liquidity_sufficient_24h")
+  exitLiquidityReason5m String? @map("exit_liquidity_reason_5m")
+  exitLiquidityReason15m String? @map("exit_liquidity_reason_15m")
+  exitLiquidityReason1h String? @map("exit_liquidity_reason_1h")
+  exitLiquidityReason6h String? @map("exit_liquidity_reason_6h")
+  exitLiquidityReason24h String? @map("exit_liquidity_reason_24h")
+  measurementCompletenessStatus String @default("INSUFFICIENT_DATA") @map("measurement_completeness_status")
+  measurementMissingHorizons String[] @default([]) @map("measurement_missing_horizons")
+  measurementFailureReasons String[] @default([]) @map("measurement_failure_reasons")
+  measurementLastAttemptAt DateTime? @map("measurement_last_attempt_at")
   finalOutcome       String?   @map("final_outcome")
   evaluatedAt        DateTime? @map("evaluated_at")
+  measurementVersion String?   @map("measurement_version")
+  returnBeforePostPercent Decimal? @map("return_before_post_percent") @db.Decimal(12, 4)
+  minutesToBreakout Int? @map("minutes_to_breakout")
+  maxGainAfterPostPercent Decimal? @map("max_gain_after_post_percent") @db.Decimal(12, 4)
+  maxDrawdownAfterPostPercent Decimal? @map("max_drawdown_after_post_percent") @db.Decimal(12, 4)
+  minutesToPeak Int? @map("minutes_to_peak")
+  timingClassification String? @map("timing_classification")
+  timingConfidence String? @map("timing_confidence")
+  timingSnapshotCount Int @default(0) @map("timing_snapshot_count")
+  timingReasons String[] @default([]) @map("timing_reasons")
+  timingMeasurementVersion String? @map("timing_measurement_version")
+  timingMeasuredAt DateTime? @map("timing_measured_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   post               XNarrativePost @relation(fields: [postId], references: [postId], onDelete: Cascade)
+  priceObservations  XProfilePriceObservation[]
 
   @@unique([postId, tokenAddress])
   @@index([authorId])
   @@index([mentionedAt])
   @@index([evaluatedAt])
+  @@index([timingClassification])
   @@map("x_profile_token_calls")
+}
+
+model XProfilePriceObservation {
+  id           String   @id @default(uuid()) @db.Uuid
+  callId       String   @map("call_id") @db.Uuid
+  observedAt   DateTime @default(now()) @map("observed_at")
+  priceUsd     Decimal  @map("price_usd") @db.Decimal(24, 12)
+  liquidityUsd Decimal? @map("liquidity_usd") @db.Decimal(24, 2)
+  source       String   @default("DEXSCREENER")
+  call         XProfileTokenCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, observedAt])
+  @@map("x_profile_price_observations")
 }
 
 model XProfileReputation {
@@ -1377,12 +1668,30 @@ model XProfileReputation {
   losingCallCount    Int      @default(0) @map("losing_call_count")
   accuracyPercent    Decimal  @default(0) @map("accuracy_percent") @db.Decimal(8, 4)
   averageReturn24h   Decimal  @default(0) @map("average_return_24h") @db.Decimal(12, 4)
+  averageNetReturn24h Decimal @default(0) @map("average_net_return_24h") @db.Decimal(12, 4)
   reputationScore    Int      @default(0) @map("reputation_score")
+  username           String?  @map("username")
+  watchlistGroup     String?  @map("watchlist_group")
+  watchlistRole      String?  @map("watchlist_role")
+  watchlistOrigin    String?  @map("watchlist_origin")
+  watchlistReason    String?  @map("watchlist_reason")
+  watchlistClassifiedAt DateTime? @map("watchlist_classified_at")
+  peakAdjacentCount  Int      @default(0) @map("peak_adjacent_count")
+  rugExposureCount   Int      @default(0) @map("rug_exposure_count")
+  coordinatedPromotionCount Int @default(0) @map("coordinated_promotion_count")
+  earlyDiscoveryCount Int @default(0) @map("early_discovery_count")
+  breakoutConfirmationCount Int @default(0) @map("breakout_confirmation_count")
+  lateAmplifierCount Int @default(0) @map("late_amplifier_count")
+  timingMeasuredCallCount Int @default(0) @map("timing_measured_call_count")
+  authorTimingClassification String? @map("author_timing_classification")
+  authorTimingClassifiedAt DateTime? @map("author_timing_classified_at")
   lastSeenAt         DateTime @default(now()) @map("last_seen_at")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   @@index([reputationScore])
   @@index([measuredCallCount])
+  @@index([watchlistGroup])
+  @@index([watchlistRole])
   @@map("x_profile_reputations")
 }

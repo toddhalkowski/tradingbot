@@ -14,29 +14,41 @@ function rate(count: number, total: number) {
 export const smartWalletFeedbackService = {
   async updateFromOutcomes(strategyConfigVersionId: string | null, outcomes: TradeOutcomeAnalysis[]) {
     const config = getLearningConfig();
-    const tokenOutcomes = new Map(outcomes.map((item) => [item.tokenAddress.toLowerCase(), item]));
+    const outcomeByPosition = new Map(outcomes.map((item) => [item.paperPositionId, item]));
+    const positionIds = Array.from(outcomeByPosition.keys());
+    if (!positionIds.length) return [];
     const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT
-        tw.id AS "walletId",
-        tw.address AS "walletAddress",
-        we.token_mint AS "tokenAddress",
-        we.event_type AS "eventType"
-      FROM wallet_events we
-      JOIN tracked_wallets tw ON tw.id = we.wallet_id
-      WHERE lower(we.token_mint) = ANY(${Array.from(tokenOutcomes.keys())})
-        AND we.event_type IN ('BUY', 'TOKEN_BUY', 'SELL', 'TOKEN_SELL', 'MEME_BUY', 'MEME_SELL')
+        c.wallet_id AS "walletId", c.wallet_address AS "walletAddress",
+        c.id AS "signalId", o.paper_position_id::text AS "paperPositionId",
+        c.wallet_state_at_signal AS "walletStateAtSignal"
+      FROM wallet_edge_calls c
+      JOIN paper_positions p ON lower(p.token_address)=lower(c.token_address)
+        AND p.entry_ts >= c.signal_at AND p.entry_ts <= c.signal_at + interval '2 hours'
+      JOIN trade_outcomes o ON o.paper_position_id=p.id
+      WHERE o.paper_position_id::text = ANY(${positionIds})
+        AND c.cohort_version='prospective-wallet-edge-v1'
     `;
-    const grouped = new Map<string, TradeOutcomeAnalysis[]>();
+    const grouped = new Map<string, Map<string, TradeOutcomeAnalysis>>();
+    const uniqueSignals = new Map<string, Set<string>>();
+    const activeMatches = new Map<string, Set<string>>();
     const walletIds = new Map<string, string>();
     for (const row of rows) {
-      const outcome = tokenOutcomes.get(String(row.tokenAddress).toLowerCase());
+      const outcome = outcomeByPosition.get(String(row.paperPositionId));
       if (!outcome) continue;
       const walletAddress = String(row.walletAddress);
       walletIds.set(walletAddress, String(row.walletId));
-      grouped.set(walletAddress, [...(grouped.get(walletAddress) ?? []), outcome]);
+      const matches = grouped.get(walletAddress) ?? new Map<string, TradeOutcomeAnalysis>();
+      matches.set(outcome.paperPositionId, outcome);
+      grouped.set(walletAddress, matches);
+      const signals = uniqueSignals.get(walletAddress) ?? new Set<string>(); signals.add(String(row.signalId)); uniqueSignals.set(walletAddress, signals);
+      if (String(row.walletStateAtSignal) === "QUALIFIED_ACTIVE") {
+        const active = activeMatches.get(walletAddress) ?? new Set<string>(); active.add(outcome.paperPositionId); activeMatches.set(walletAddress, active);
+      }
     }
     const saved = [];
-    for (const [walletAddress, walletOutcomes] of grouped) {
+    for (const [walletAddress, outcomeMap] of grouped) {
+      const walletOutcomes = Array.from(outcomeMap.values());
       const tradeCount = walletOutcomes.length;
       const winRate = rate(walletOutcomes.filter((item) => item.finalReturnPercent > 0).length, tradeCount);
       const stopLossCount = walletOutcomes.filter((item) => item.didStopOut).length;
@@ -49,7 +61,7 @@ export const smartWalletFeedbackService = {
         walletAddress,
         strategyConfigVersionId,
         signalsContributed: tradeCount,
-        paperTradesInfluenced: tradeCount,
+        paperTradesInfluenced: activeMatches.get(walletAddress)?.size ?? 0,
         winRate,
         averageReturnPercent: avg(walletOutcomes.map((item) => item.finalReturnPercent)),
         averageMaxGainPercent: avg(walletOutcomes.map((item) => item.maxGainPercent)),
@@ -57,7 +69,11 @@ export const smartWalletFeedbackService = {
         falsePositiveCount,
         stopLossCount,
         reliabilityScore: baseReliability,
-        influenceScore: Math.min(100, tradeCount * 4 + winRate * 0.6)
+        influenceScore: Math.min(100, (activeMatches.get(walletAddress)?.size ?? 0) * 4 + winRate * 0.6),
+        evidenceVersion: "prospective-wallet-edge-v1",
+        auditOnly: false,
+        uniqueSignalCount: uniqueSignals.get(walletAddress)?.size ?? 0,
+        matchedEntryCount: tradeCount
       }));
     }
     return saved;

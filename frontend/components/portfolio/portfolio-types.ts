@@ -26,6 +26,25 @@ export type PortfolioData = {
     worstTrade: number;
     totalPnlUsd: number;
   };
+  executionFunding?: {
+    availableCashUsd: number;
+    cumulativeDepositsUsd: number;
+    depositCount: number;
+    latestDepositAt: string | null;
+  };
+  cohort?: {
+    selected: "current" | "previous" | "all";
+    strategyConfigVersionId: string | null;
+    strategyVersion: number | null;
+    strategyName: string;
+    activatedAt: string | null;
+    options: Array<{
+      id: "current" | "previous" | "all";
+      label: string;
+      strategyConfigVersionId: string | null;
+      strategyVersion: number | null;
+    }>;
+  };
 };
 
 export type PortfolioMode = "PAPER" | "WATCHLIST_ONLY" | "NOT_CONNECTED";
@@ -44,6 +63,7 @@ export type EnrichedPosition = {
 export function buildPortfolioModel(data: PortfolioData) {
   const openPositionValue = data.holdings.reduce((sum, holding) => sum + holding.amount * holding.currentPrice, 0);
   const totalValue = data.paperAccount?.totalEquityUsd ?? openPositionValue;
+  const startingBalance = data.paperAccount?.startingBalanceUsd ?? totalValue;
   const totalUnrealized = data.paperAccount?.unrealizedPnlUsd ?? data.holdings.reduce((sum, holding) => sum + holding.unrealizedPnl, 0);
   const totalRealized = data.paperAccount?.realizedPnlUsd ?? data.holdings.reduce((sum, holding) => sum + holding.realizedPnl, 0);
   const openPositions = data.paperSummary?.openPositionCount ?? data.holdings.length;
@@ -71,10 +91,16 @@ export function buildPortfolioModel(data: PortfolioData) {
   const exposureScore = Math.min(100, Math.round(positions.reduce((sum, position) => sum + position.allocationPercent * (position.riskLevel === "Extreme" ? 1.35 : position.riskLevel === "High" ? 1.15 : 0.85), 0)));
   const memeAllocation = totalValue > 0 ? (openPositionValue / totalValue) * 100 : 0;
   const highestConviction = [...positions].sort((a, b) => b.signalScore - a.signalScore)[0];
+  const completedTrades = data.paperSummary?.closedPositionCount ?? data.closedPositions.length;
+  const totalPnl = data.paperSummary?.totalPnlUsd ?? totalRealized + totalUnrealized;
+  const bestClosedTrade = data.paperSummary?.bestTrade ?? 0;
+  const worstClosedTrade = data.paperSummary?.worstTrade ?? 0;
 
   return {
     mode: data.dataSource === "paper_trading" ? "PAPER" as PortfolioMode : data.dataSource === "paper_trading_unavailable" ? "NOT_CONNECTED" as PortfolioMode : data.holdings.length > 0 ? "PAPER" as PortfolioMode : "WATCHLIST_ONLY" as PortfolioMode,
     totalValue,
+    startingBalance,
+    totalPnl,
     todaysPnl: totalUnrealized,
     totalUnrealized,
     totalRealized,
@@ -84,9 +110,16 @@ export function buildPortfolioModel(data: PortfolioData) {
     winRate,
     averageRoi,
     exposureScore,
-    cashAvailable: data.paperAccount?.cashBalanceUsd ?? 0,
+    cashAvailable: data.executionFunding?.availableCashUsd ?? data.paperAccount?.cashBalanceUsd ?? 0,
+    capitalDeposits: data.executionFunding?.cumulativeDepositsUsd ?? 0,
+    capitalDepositCount: data.executionFunding?.depositCount ?? 0,
     memeAllocation,
     highestConviction,
+    completedTrades,
+    bestClosedTrade,
+    worstClosedTrade,
+    performanceChart: data.performanceChart,
+    trades: data.trades,
     positions,
     riskLevel: exposureScore > 80 ? "Extreme" : exposureScore > 60 ? "High" : exposureScore > 35 ? "Medium" : "Low"
   };

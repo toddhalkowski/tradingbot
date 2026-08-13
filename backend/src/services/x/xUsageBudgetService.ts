@@ -60,6 +60,31 @@ export const xUsageBudgetService = {
     });
   },
 
+  async reserveUserReads(count: number) {
+    const usage = await ensureUsage();
+    const estimatedCost = count * env.xApiUserReadCostUsd;
+    if (numberValue(usage.estimatedCostUsd) + estimatedCost > env.xApiMonthlyBudgetUsd) {
+      throw new Error("X API monthly budget would be exceeded by account identity verification.");
+    }
+    await prisma.xApiUsageMonth.update({
+      where: { id: usage.id },
+      data: { userReads: { increment: count }, estimatedCostUsd: { increment: estimatedCost } }
+    });
+    return { usageId: usage.id, reserved: count };
+  },
+
+  async reconcileUserReads(reservation: { usageId: string; reserved: number }, actual: number) {
+    const refundCount = Math.max(0, reservation.reserved - actual);
+    if (!refundCount) return;
+    await prisma.xApiUsageMonth.update({
+      where: { id: reservation.usageId },
+      data: {
+        userReads: { decrement: refundCount },
+        estimatedCostUsd: { decrement: refundCount * env.xApiUserReadCostUsd }
+      }
+    });
+  },
+
   async recordScan() {
     const usage = await ensureUsage();
     return prisma.xApiUsageMonth.update({
@@ -71,14 +96,21 @@ export const xUsageBudgetService = {
   async status() {
     const usage = await ensureUsage();
     const spent = numberValue(usage.estimatedCostUsd);
+    const billed = env.xApiBilledCostUsd !== null && Number.isFinite(env.xApiBilledCostUsd)
+      ? env.xApiBilledCostUsd
+      : null;
     return {
       month: usage.month,
       postReads: usage.postReads,
       countRequests: usage.countRequests,
+      userReads: usage.userReads,
       scanCount: usage.scanCount,
       estimatedCostUsd: spent,
       monthlyBudgetUsd: env.xApiMonthlyBudgetUsd,
-      remainingBudgetUsd: Math.max(0, env.xApiMonthlyBudgetUsd - spent)
+      remainingBudgetUsd: Math.max(0, env.xApiMonthlyBudgetUsd - spent),
+      billedCostUsd: billed,
+      estimatedVsBilledDifferenceUsd: billed === null ? null : spent - billed,
+      billingReconciliation: billed === null ? "NOT_CONFIGURED" : "CONFIGURED_MANUAL_ACTUAL"
     };
   }
 };

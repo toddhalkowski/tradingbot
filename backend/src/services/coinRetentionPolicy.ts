@@ -1,7 +1,6 @@
 import type { Coin } from "../../../shared/types.js";
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 export type CoinContext = {
   isTrending?: boolean;
@@ -71,9 +70,9 @@ export function shouldDeleteCoin(input: {
   const isProtected = input.isTracked || input.isFavorite || input.isInPortfolio || input.purchasedByTrackedWallet;
   if (isProtected) return false;
 
-  const noActivityFor30Days = Date.now() - input.lastActivityAt.getTime() > THIRTY_DAYS_MS;
+  const noActivityForThreeDays = Date.now() - input.lastActivityAt.getTime() > THREE_DAYS_MS;
   const lowLiquidity = input.liquidity < 10_000;
   const nearZeroVolume = input.volume24h < 1_000;
 
-  return input.isSpam || noActivityFor30Days || lowLiquidity || nearZeroVolume;
+  return input.isSpam || noActivityForThreeDays || lowLiquidity || nearZeroVolume;
 }

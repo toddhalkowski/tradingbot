@@ -18,6 +18,7 @@ export type TrackedWalletRecord = {
   lastRankedAt: Date | null;
   lastPromotedAt: Date | null;
   lastDemotedAt: Date | null;
+  shadowQualifiedAt: Date | null;
   dataQualityScore: number;
   memeTradeCount: number;
   profitableTradeCount: number;
@@ -30,8 +31,19 @@ export type TrackedWalletRecord = {
   staleDays: number | null;
   parserConfidenceAvg: number | null;
   lastSignature: string | null;
+  pollContinuationBeforeSignature?: string | null;
+  pollPendingNewestSignature?: string | null;
+  lastMemeEventAt?: Date | null;
+  memeTradeShare?: { toString(): string } | number | null;
+  verifiedMemeTrades7d?: number;
+  completedWalletOutcomes?: number;
   lastBackfilledAt: Date | null;
   lastSeenAt: Date | null;
+  lastSuccessfulPollAt: Date | null;
+  lastPollFailedAt: Date | null;
+  providerHealthStatus: string;
+  learningPollStartedAt: Date | null;
+  learningSuccessfulPollCount: number;
   solBalance: { toString(): string } | number | null;
   totalTrades: number;
   winRate: { toString(): string } | number | null;
@@ -54,8 +66,10 @@ function toNumber(value: { toString(): string } | number | null | undefined) {
 
 export function mapTrackedWallet(row: TrackedWalletRecord) {
   const status =
-    row.trackingStatus === "ACTIVE_TOP" || row.trackingStatus === "ACTIVE_TOP_150" || row.trackingStatus === "MANUAL_PINNED" ? "Tracking" :
-    row.trackingStatus === "LEARNING_ACTIVE" ? "Learning" :
+    ["QUALIFIED_ACTIVE", "ACTIVE_TOP", "ACTIVE_TOP_150", "MANUAL_PINNED"].includes(row.trackingStatus) ? "Tracking" :
+    row.trackingStatus === "QUALIFIED_SHADOW" ? "Shadow qualified" :
+    row.trackingStatus === "LEARNING_AUDIT" ? "Learning audit" :
+    ["LEARNING_POLL", "LEARNING_ACTIVE"].includes(row.trackingStatus) ? "Learning" :
     row.trackingStatus === "NEEDS_MORE_DATA" ? "Needs more data" :
     row.trackingStatus === "CANDIDATE" ? "Watchlist" :
     row.trackingStatus === "BLACKLISTED" ? "Cooling" :
@@ -76,6 +90,7 @@ export function mapTrackedWallet(row: TrackedWalletRecord) {
     lastRankedAt: row.lastRankedAt?.toISOString() ?? null,
     lastPromotedAt: row.lastPromotedAt?.toISOString() ?? null,
     lastDemotedAt: row.lastDemotedAt?.toISOString() ?? null,
+    shadowQualifiedAt: row.shadowQualifiedAt?.toISOString() ?? null,
     dataQualityScore: row.dataQualityScore,
     memeTradeCount: row.memeTradeCount,
     profitableTradeCount: row.profitableTradeCount,
@@ -91,6 +106,11 @@ export function mapTrackedWallet(row: TrackedWalletRecord) {
     lastSignature: row.lastSignature,
     lastBackfilledAt: row.lastBackfilledAt?.toISOString() ?? null,
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+    lastSuccessfulPollAt: row.lastSuccessfulPollAt?.toISOString() ?? null,
+    lastPollFailedAt: row.lastPollFailedAt?.toISOString() ?? null,
+    providerHealthStatus: row.providerHealthStatus,
+    learningPollStartedAt: row.learningPollStartedAt?.toISOString() ?? null,
+    learningSuccessfulPollCount: row.learningSuccessfulPollCount,
     solBalance: toNumber(row.solBalance),
     totalTrades: row.totalTrades,
     winRate: toNumber(row.winRate) ?? 0,
@@ -126,6 +146,7 @@ const trackedWalletSelect = `
   last_ranked_at AS "lastRankedAt",
   last_promoted_at AS "lastPromotedAt",
   last_demoted_at AS "lastDemotedAt",
+  shadow_qualified_at AS "shadowQualifiedAt",
   data_quality_score AS "dataQualityScore",
   meme_trade_count AS "memeTradeCount",
   profitable_trade_count AS "profitableTradeCount",
@@ -138,8 +159,15 @@ const trackedWalletSelect = `
   stale_days AS "staleDays",
   parser_confidence_avg AS "parserConfidenceAvg",
   last_signature AS "lastSignature",
+  poll_continuation_before_signature AS "pollContinuationBeforeSignature",
+  poll_pending_newest_signature AS "pollPendingNewestSignature",
   last_backfilled_at AS "lastBackfilledAt",
   last_seen_at AS "lastSeenAt",
+  last_successful_poll_at AS "lastSuccessfulPollAt",
+  last_poll_failed_at AS "lastPollFailedAt",
+  provider_health_status AS "providerHealthStatus",
+  learning_poll_started_at AS "learningPollStartedAt",
+  learning_successful_poll_count AS "learningSuccessfulPollCount",
   sol_balance AS "solBalance",
   total_trades AS "totalTrades",
   win_rate AS "winRate",
@@ -173,9 +201,12 @@ export const trackedWalletRepository = {
       FROM tracked_wallets
       WHERE is_active = true
         AND is_blacklisted = false
-        AND tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED', 'LEARNING_ACTIVE')
+        AND (
+          tracking_status IN ('QUALIFIED_ACTIVE', 'QUALIFIED_SHADOW', 'LEARNING_POLL', 'MANUAL_PINNED')
+          OR (tracking_status = 'LEARNING_AUDIT' AND poll_continuation_before_signature IS NOT NULL)
+        )
       ORDER BY is_manually_pinned DESC,
-        CASE WHEN tracking_status = 'LEARNING_ACTIVE' THEN 1 ELSE 0 END,
+        CASE WHEN tracking_status = 'QUALIFIED_ACTIVE' THEN 0 WHEN tracking_status = 'QUALIFIED_SHADOW' THEN 1 ELSE 2 END,
         rank ASC NULLS LAST,
         wallet_score DESC
       LIMIT ${env.currentActiveWalletTarget}
@@ -184,11 +215,19 @@ export const trackedWalletRepository = {
 
   async eligibleForRanking() {
     return prisma.$queryRaw<TrackedWalletRecord[]>`
-      SELECT ${trackedWalletSelectSql}
+      SELECT ${trackedWalletSelectSql},
+        (SELECT wp.last_meme_event_at FROM wallet_day_trader_profiles wp
+          WHERE wp.wallet_id = tracked_wallets.id) AS "lastMemeEventAt",
+        (SELECT wp.meme_trade_share FROM wallet_day_trader_profiles wp
+          WHERE wp.wallet_id = tracked_wallets.id) AS "memeTradeShare",
+        (SELECT wp.verified_meme_trades_7d FROM wallet_day_trader_profiles wp
+          WHERE wp.wallet_id = tracked_wallets.id) AS "verifiedMemeTrades7d",
+        (SELECT wp.completed_outcomes FROM wallet_day_trader_profiles wp
+          WHERE wp.wallet_id = tracked_wallets.id) AS "completedWalletOutcomes"
       FROM tracked_wallets
       WHERE is_blacklisted = false
         AND is_active = true
-        AND tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED', 'LEARNING_ACTIVE', 'NEEDS_MORE_DATA', 'CANDIDATE', 'PAUSED')
+        AND tracking_status IN ('QUALIFIED_ACTIVE', 'QUALIFIED_SHADOW', 'LEARNING_POLL', 'LEARNING_AUDIT', 'MANUAL_PINNED', 'NEEDS_MORE_DATA', 'CANDIDATE', 'PAUSED')
       ORDER BY is_manually_pinned DESC, wallet_score DESC, last_seen_at DESC NULLS LAST
     `;
   },
@@ -198,11 +237,11 @@ export const trackedWalletRepository = {
       SELECT ${trackedWalletSelectSql},
         (SELECT COUNT(*)::int FROM wallet_token_balances b WHERE b.wallet_id = tracked_wallets.id) AS "currentHoldings"
       FROM tracked_wallets
-      WHERE tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED', 'LEARNING_ACTIVE')
+      WHERE tracking_status IN ('QUALIFIED_ACTIVE', 'QUALIFIED_SHADOW', 'LEARNING_POLL', 'MANUAL_PINNED')
         AND is_active = true
         AND is_blacklisted = false
       ORDER BY is_manually_pinned DESC,
-        CASE WHEN tracking_status = 'LEARNING_ACTIVE' THEN 1 ELSE 0 END,
+        CASE WHEN tracking_status = 'QUALIFIED_ACTIVE' THEN 0 WHEN tracking_status = 'QUALIFIED_SHADOW' THEN 1 ELSE 2 END,
         rank ASC NULLS LAST,
         wallet_score DESC
       LIMIT ${env.currentActiveWalletTarget}
@@ -265,6 +304,7 @@ export const trackedWalletRepository = {
     profitableTradeCount: number;
     losingTradeCount: number;
     estimatedAverageRoi?: number | null;
+    estimatedRealizedPnl?: number | null;
     estimatedWinRate?: number | null;
     rugExposureRatio?: number | null;
     staleDays?: number | null;
@@ -286,12 +326,27 @@ export const trackedWalletRepository = {
         profitable_trade_count = ${input.profitableTradeCount},
         losing_trade_count = ${input.losingTradeCount},
         estimated_average_roi = ${input.estimatedAverageRoi ?? null},
+        estimated_realized_pnl = ${input.estimatedRealizedPnl ?? null},
         estimated_win_rate = ${input.estimatedWinRate ?? null},
         rug_exposure_ratio = ${input.rugExposureRatio ?? null},
         stale_days = ${input.staleDays ?? null},
         parser_confidence_avg = ${input.parserConfidenceAvg ?? null},
         rejection_reason = ${input.rejectionReason ?? null},
         active_subscription = ${input.activeSubscription ?? false},
+        learning_poll_started_at = CASE
+          WHEN ${input.trackingStatus} = 'LEARNING_POLL' THEN COALESCE(learning_poll_started_at, now())
+          ELSE NULL
+        END,
+        learning_successful_poll_count = CASE
+          WHEN ${input.trackingStatus} = 'LEARNING_POLL' THEN
+            CASE WHEN tracking_status = 'LEARNING_POLL' THEN learning_successful_poll_count ELSE 0 END
+          ELSE 0
+        END,
+        shadow_qualified_at = CASE
+          WHEN ${input.trackingStatus} = 'QUALIFIED_SHADOW' THEN COALESCE(shadow_qualified_at, now())
+          WHEN ${input.trackingStatus} = 'QUALIFIED_ACTIVE' THEN shadow_qualified_at
+          ELSE NULL
+        END,
         last_ranked_at = now(),
         last_promoted_at = CASE WHEN ${input.promoted ?? false} THEN now() ELSE last_promoted_at END,
         last_demoted_at = CASE WHEN ${input.demoted ?? false} THEN now() ELSE last_demoted_at END,
@@ -360,13 +415,13 @@ export const trackedWalletRepository = {
       activeSubscriptionCount: number;
     }>>`
       SELECT
-        COUNT(*) FILTER (WHERE tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED', 'LEARNING_ACTIVE') AND is_active = true AND is_blacklisted = false)::int AS "activeTrackedWalletCount",
-        COUNT(*) FILTER (WHERE tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED') AND is_active = true AND is_blacklisted = false)::int AS "qualifiedActiveWalletCount",
-        COUNT(*) FILTER (WHERE tracking_status = 'LEARNING_ACTIVE' AND is_active = true AND is_blacklisted = false)::int AS "learningActiveWalletCount",
+        COUNT(*) FILTER (WHERE tracking_status IN ('QUALIFIED_ACTIVE', 'QUALIFIED_SHADOW', 'LEARNING_POLL', 'MANUAL_PINNED') AND is_active = true AND is_blacklisted = false)::int AS "activeTrackedWalletCount",
+        COUNT(*) FILTER (WHERE tracking_status IN ('QUALIFIED_ACTIVE', 'MANUAL_PINNED') AND is_active = true AND is_blacklisted = false)::int AS "qualifiedActiveWalletCount",
+        COUNT(*) FILTER (WHERE tracking_status = 'LEARNING_POLL' AND is_active = true AND is_blacklisted = false)::int AS "learningActiveWalletCount",
         COUNT(*) FILTER (WHERE tracking_status = 'CANDIDATE')::int AS "candidateCount",
         COUNT(*) FILTER (WHERE tracking_status = 'NEEDS_MORE_DATA' OR ranking_label = 'NEEDS_MORE_DATA')::int AS "needsMoreDataWalletCount",
         COUNT(*) FILTER (WHERE tracking_status = 'PAUSED')::int AS "pausedWalletCount",
-        COUNT(*) FILTER (WHERE rejection_reason IS NOT NULL AND tracking_status NOT IN ('NEEDS_MORE_DATA', 'LEARNING_ACTIVE'))::int AS "rejectedTrackedWalletCount",
+        COUNT(*) FILTER (WHERE rejection_reason IS NOT NULL AND tracking_status NOT IN ('NEEDS_MORE_DATA', 'LEARNING_POLL'))::int AS "rejectedTrackedWalletCount",
         COUNT(*) FILTER (WHERE tracking_status = 'BLACKLISTED' OR is_blacklisted = true)::int AS "blacklistedWalletCount",
         COUNT(*) FILTER (WHERE active_subscription = true)::int AS "activeSubscriptionCount"
       FROM tracked_wallets
@@ -384,12 +439,36 @@ export const trackedWalletRepository = {
     };
   },
 
+  async funnel() {
+    const rows = await prisma.$queryRaw<Array<Record<string, number>>>`
+      SELECT
+        (SELECT COUNT(*)::int FROM wallet_candidates) AS "discovered",
+        COUNT(*) FILTER (WHERE tw.tracking_status = 'LEARNING_POLL')::int AS "bootstrapLearning",
+        COUNT(*) FILTER (WHERE tw.last_successful_poll_at >= now() - interval '24 hours')::int AS "successfullyPolled",
+        COUNT(*) FILTER (WHERE COALESCE(wp.verified_meme_trades, 0) > 0)::int AS "verifiedMemeActivity",
+        COUNT(*) FILTER (WHERE COALESCE(wp.completed_outcomes, 0) > 0)::int AS "completedTokenOutcomes",
+        COUNT(*) FILTER (WHERE COALESCE(wp.estimated_net_pnl_usd, 0) > 0)::int AS "profitableAfterCosts",
+        COUNT(*) FILTER (WHERE tw.tracking_status = 'QUALIFIED_SHADOW')::int AS "shadowQualified",
+        COUNT(*) FILTER (WHERE tw.tracking_status IN ('QUALIFIED_ACTIVE','MANUAL_PINNED'))::int AS "activelyQualified"
+      FROM tracked_wallets tw
+      LEFT JOIN wallet_day_trader_profiles wp ON wp.wallet_id = tw.id
+    `;
+    const rejected = await prisma.$queryRaw<Array<{ reason: string; count: number }>>`
+      SELECT COALESCE(rejection_reason, 'UNSPECIFIED') AS reason, COUNT(*)::int AS count
+      FROM tracked_wallets
+      WHERE rejection_reason IS NOT NULL
+      GROUP BY rejection_reason ORDER BY COUNT(*) DESC LIMIT 20
+    `;
+    return { ...(rows[0] ?? {}), rejectedByReason: rejected };
+  },
+
   async updateSnapshot(walletId: string, solBalance: number, status?: string) {
     await prisma.$executeRaw`
       UPDATE tracked_wallets
       SET sol_balance = ${solBalance},
         tracking_status = COALESCE(${status ?? null}, tracking_status),
-        last_seen_at = now(),
+        last_seen_at = now(), last_successful_poll_at = now(),
+        provider_health_status = 'HEALTHY',
         updated_at = now()
       WHERE id = ${walletId}::uuid
     `;
@@ -400,6 +479,65 @@ export const trackedWalletRepository = {
       UPDATE tracked_wallets
       SET last_signature = ${signature}, last_seen_at = now(), updated_at = now()
       WHERE id = ${walletId}::uuid
+    `;
+  },
+
+  async savePollContinuation(walletId: string, input: { beforeSignature: string; pendingNewestSignature: string }) {
+    await prisma.$executeRaw`
+      UPDATE tracked_wallets
+      SET poll_continuation_before_signature = ${input.beforeSignature},
+        poll_pending_newest_signature = ${input.pendingNewestSignature},
+        last_successful_poll_at = now(), provider_health_status = 'HEALTHY',
+        learning_successful_poll_count = CASE
+          WHEN tracking_status = 'LEARNING_POLL' THEN learning_successful_poll_count + 1
+          ELSE learning_successful_poll_count
+        END,
+        updated_at = now()
+      WHERE id = ${walletId}::uuid
+    `;
+  },
+
+  async markPollSucceeded(walletId: string, newestSignature?: string) {
+    await prisma.$executeRaw`
+      UPDATE tracked_wallets
+      SET last_signature = COALESCE(${newestSignature ?? null}, last_signature),
+        poll_continuation_before_signature = NULL,
+        poll_pending_newest_signature = NULL,
+        last_successful_poll_at = now(), provider_health_status = 'HEALTHY',
+        learning_successful_poll_count = CASE
+          WHEN tracking_status = 'LEARNING_POLL' THEN learning_successful_poll_count + 1
+          ELSE learning_successful_poll_count
+        END,
+        updated_at = now()
+      WHERE id = ${walletId}::uuid
+    `;
+  },
+
+  async markPollFailed(walletId: string) {
+    await prisma.$executeRaw`
+      UPDATE tracked_wallets
+      SET last_poll_failed_at = now(), provider_health_status = 'FAILED', updated_at = now()
+      WHERE id = ${walletId}::uuid
+    `;
+  },
+
+  async refreshProviderLifecycle() {
+    return prisma.$executeRaw`
+      UPDATE tracked_wallets
+      SET provider_health_status = CASE
+        WHEN last_successful_poll_at IS NULL AND last_poll_failed_at IS NULL THEN 'UNTESTED'
+        WHEN last_poll_failed_at IS NOT NULL
+          AND (last_successful_poll_at IS NULL OR last_poll_failed_at > last_successful_poll_at) THEN 'FAILED'
+        WHEN last_successful_poll_at < now() - interval '24 hours' THEN 'STALE'
+        ELSE 'HEALTHY'
+      END
+      WHERE provider_health_status IS DISTINCT FROM CASE
+        WHEN last_successful_poll_at IS NULL AND last_poll_failed_at IS NULL THEN 'UNTESTED'
+        WHEN last_poll_failed_at IS NOT NULL
+          AND (last_successful_poll_at IS NULL OR last_poll_failed_at > last_successful_poll_at) THEN 'FAILED'
+        WHEN last_successful_poll_at < now() - interval '24 hours' THEN 'STALE'
+        ELSE 'HEALTHY'
+      END
     `;
   },
 

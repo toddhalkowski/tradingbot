@@ -1,4 +1,4 @@
-import type { QuickNodeTokenBalance } from "../integrations/quicknode/quickNodeTypes.js";
+import type { SolanaReadTokenBalance } from "../integrations/solanaRead/solanaReadTypes.js";
 
 export type TokenBalanceDelta = {
   mint: string;
@@ -8,7 +8,7 @@ export type TokenBalanceDelta = {
   decimals?: number;
 };
 
-function amount(balance: QuickNodeTokenBalance) {
+function amount(balance: SolanaReadTokenBalance) {
   const parsed = balance.uiTokenAmount?.uiAmount;
   if (parsed !== null && parsed !== undefined) return parsed;
   const raw = Number(balance.uiTokenAmount?.amount ?? 0);
@@ -16,7 +16,7 @@ function amount(balance: QuickNodeTokenBalance) {
   return raw / 10 ** decimals;
 }
 
-export function diffTokenBalances(pre: QuickNodeTokenBalance[] = [], post: QuickNodeTokenBalance[] = [], owner?: string) {
+export function diffTokenBalances(pre: SolanaReadTokenBalance[] = [], post: SolanaReadTokenBalance[] = [], owner?: string) {
   const balances = new Map<string, TokenBalanceDelta>();
 
   for (const balance of pre.filter((item) => !owner || item.owner === owner)) {

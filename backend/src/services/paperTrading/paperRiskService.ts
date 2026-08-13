@@ -1,6 +1,5 @@
 import type { PaperTradingConfig } from "../../config/paperTradingConfig.js";
 import { prisma } from "../../db/client.js";
-import { paperPositionRepository } from "../../db/repositories/paperPositionRepository.js";
 
 export type PaperRiskResult = {
   passed: boolean;
@@ -25,8 +24,21 @@ export const paperRiskService = {
     if (input.cashBalanceUsd < input.positionSizeUsd) {
       return { passed: false, reason: "Insufficient paper cash balance." };
     }
-    const existing = await paperPositionRepository.findOpenPaperTradingByToken(input.tokenAddress);
-    if (existing) return { passed: false, reason: "Token already has an open paper position." };
+    const crossLane = await prisma.$queryRaw<Array<{ openCount: number; pendingCount: number }>>`
+      SELECT
+        (SELECT count(*)::int FROM paper_positions
+          WHERE lower(token_address)=lower(${input.tokenAddress})
+            AND status IN ('OPEN','PARTIALLY_CLOSED')) AS "openCount",
+        (SELECT count(*)::int FROM paper_orders
+          WHERE lower(token_address)=lower(${input.tokenAddress})
+            AND side='BUY' AND status IN ('PENDING_EXECUTION','PENDING')) AS "pendingCount"
+    `;
+    if ((crossLane[0]?.openCount ?? 0) > 0) {
+      return { passed: false, reason: "Token already has an open paper position in another strategy lane." };
+    }
+    if ((crossLane[0]?.pendingCount ?? 0) > 1) {
+      return { passed: false, reason: "Another strategy lane already reserved this token for paper execution." };
+    }
 
     const rows = await prisma.$queryRaw<Array<{ openCount: bigint; buysToday: bigint; exposure: { toString(): string } | null; realizedToday: { toString(): string } | null }>>`
       SELECT
@@ -45,7 +57,9 @@ export const paperRiskService = {
     if (openCount >= input.config.maxOpenPositions) return { passed: false, reason: "Max open paper positions reached." };
     if (input.config.maxDailyBuys > 0 && buysToday >= input.config.maxDailyBuys) return { passed: false, reason: "Max daily paper buys reached." };
     if (exposure + input.positionSizeUsd > input.config.maxTotalExposureUsd) return { passed: false, reason: "Max total paper exposure reached." };
-    if (realizedToday <= -Math.abs(input.config.maxDailyLossUsd)) return { passed: false, reason: "Daily paper loss limit reached." };
+    if (input.config.maxDailyLossUsd > 0 && realizedToday <= -Math.abs(input.config.maxDailyLossUsd)) {
+      return { passed: false, reason: "Daily paper loss limit reached." };
+    }
     return { passed: true };
   }
 };

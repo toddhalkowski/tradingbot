@@ -1,4 +1,6 @@
 import type { NormalizedDexPair } from "../../integrations/dexScreener/dexScreenerTypes.js";
+import type { MarketIntelligence } from "./marketIntelligenceService.js";
+import type { NarrativeConfirmation } from "./narrativeConfirmationService.js";
 
 export type BuyRecommendation =
   | "BUY_NOW"
@@ -9,7 +11,13 @@ export type BuyRecommendation =
   | "DO_NOT_BUY"
   | "REJECTED_RISK";
 
-export type BuySetupType = "EARLY_MOMENTUM" | "SMART_WALLET_CONFIRMATION" | "PULLBACK_REENTRY" | "NONE";
+export type BuySetupType =
+  | "EARLY_MOMENTUM"
+  | "SMART_WALLET_CONFIRMATION"
+  | "PULLBACK_REENTRY"
+  | "MARKET_BREAKOUT"
+  | "STABILIZED_RECOVERY"
+  | "NONE";
 
 export type BuySignalReason = {
   reasonType: string;
@@ -27,6 +35,10 @@ export type SmartWalletConfirmation = {
   averageWalletScore: number | null;
   highestWalletScore: number | null;
   averageParserConfidence: number | null;
+  shadowBuys30m: number;
+  shadowSells30m: number;
+  shadowNetFlowUsd: number;
+  shadowWalletCount: number;
   solanaTrackerCandidateCount: number;
   solanaTrackerFirstBuyerCount: number;
   solanaTrackerTopTraderCount: number;
@@ -40,6 +52,8 @@ export type BuyRiskState = {
   openPositionCount: number;
   buysToday: number;
   recentSellCooldownActive: boolean;
+  rebuyBlockReason: "LIQUIDITY_COLLAPSE_PAIR" | "TWO_LOSSES_24H" | "STOP_LOSS_6H" | "RECENT_SELL" | null;
+  recentLossCount24h: number;
   failedSignalCooldownActive: boolean;
   dailyLossUsd: number;
   portfolioExposureUsd: number;
@@ -52,6 +66,42 @@ export type BuyRiskState = {
   solanaTrackerRiskReasons: string[];
   solanaTrackerHolderCount: number | null;
   solanaTrackerTopHolderPercent: number | null;
+  creatorAddress: string | null;
+  creatorHoldingPercent: number | null;
+  creatorRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
+  connectedWalletCount: number | null;
+  connectedWalletPercent: number | null;
+  connectedWalletRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
+  observationalOwnershipRisk?: {
+    source: "helius_record_only";
+    topHolderPercent: number | null;
+    creatorAddress: string | null;
+    creatorHoldingPercent: number | null;
+    creatorRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
+    connectedWalletCount: number | null;
+    connectedWalletPercent: number | null;
+    connectedWalletRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
+    top10Percent: number | null;
+    creatorMethod: string;
+    creatorConfidence: string;
+    commonFunderClusters: number;
+    liquiditySupplierAddress: string | null;
+    liquiditySupplierConfidence: string;
+    lpTokenOwnership: unknown;
+    lpLockStatus: string | null;
+    lpBurnStatus: string | null;
+    singleAddressCanRemoveLiquidity: boolean | null;
+    poolMigrationAuthority: string | null;
+    creatorHoldingChangePercent: number | null;
+    creatorSellingObserved: boolean | null;
+    signalConfidence: string;
+    strategyInfluenceAllowed: boolean;
+    validationSampleSize: number;
+    validationAccuracyPercent: number | null;
+    validationStatus: "VALIDATED" | "INSUFFICIENT_SAMPLE" | "ACCURACY_TOO_LOW" | "RECORD_ONLY";
+    missingReasons: string[];
+    risks: string[];
+  } | null;
 };
 
 export type BuyScoreBreakdown = {
@@ -62,7 +112,9 @@ export type BuyScoreBreakdown = {
   momentumScore: number;
   pairAgeScore: number;
   smartWalletScore: number;
+  narrativeScore: number;
   dataQualityScore: number;
+  marketIntelligenceScore: number;
   riskPenalty: number;
   buyScore: number;
 };
@@ -88,10 +140,23 @@ export type BuySignalEvaluation = {
   rejectionReason: string | null;
   reasons: BuySignalReason[];
   smartWallet: SmartWalletConfirmation;
+  narrative: NarrativeConfirmation;
   risk: BuyRiskState;
   scoreBreakdown: BuyScoreBreakdown;
+  marketIntelligence: MarketIntelligence;
   sellPlan: BuySellPlan;
   pairAgeMinutes: number | null;
   signalType: "BUY_SIGNAL";
   status: "preview" | "stored" | "rejected";
+  runtimeConfig: {
+    strategyConfigVersionId: string;
+    strategyVersion: number;
+    strategyName: string;
+    strategySource: string;
+    strategyHash: string;
+    learnedOverridesApplied: boolean;
+    buyStrategy: Record<string, unknown>;
+    paperTrading: Record<string, unknown>;
+    hardSafetyLimits: Record<string, number | boolean>;
+  };
 };

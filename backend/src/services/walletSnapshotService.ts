@@ -1,9 +1,9 @@
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
 import { walletBalanceRepository } from "../db/repositories/walletBalanceRepository.js";
 import { trackedWalletRepository } from "../db/repositories/trackedWalletRepository.js";
 import { tokenEnrichmentService } from "./tokenEnrichmentService.js";
 
-function tokenAccountAmount(account: Awaited<ReturnType<typeof quickNodeClient.getTokenAccountsByOwner>>["value"][number]) {
+function tokenAccountAmount(account: Awaited<ReturnType<typeof solanaReadClient.getTokenAccountsByOwner>>["value"][number]) {
   const tokenAmount = account.account.data.parsed?.info?.tokenAmount;
   const rawAmount = Number(tokenAmount?.amount ?? 0);
   const decimals = tokenAmount?.decimals ?? 0;
@@ -19,8 +19,8 @@ function tokenAccountAmount(account: Awaited<ReturnType<typeof quickNodeClient.g
 export const walletSnapshotService = {
   async refresh(walletId: string, address: string) {
     const [solBalance, tokenAccounts] = await Promise.all([
-      quickNodeClient.getBalance(address),
-      quickNodeClient.getTokenAccountsByOwner(address)
+      solanaReadClient.getBalance(address, { priority: "QUALIFIED_WALLET" }),
+      solanaReadClient.getTokenAccountsByOwner(address, { priority: "QUALIFIED_WALLET" })
     ]);
 
     const parsedAccounts = tokenAccounts.value

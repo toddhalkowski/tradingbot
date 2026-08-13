@@ -2,6 +2,7 @@ import { getPaperTradingConfig } from "../config/paperTradingConfig.js";
 import { paperPositionMonitorService } from "../services/paperTrading/paperPositionMonitorService.js";
 import { assertPaperTradingOnly } from "../services/paperTrading/paperTradingGuard.js";
 import { logger } from "../utils/logger.js";
+import { runtimeSafetyService } from "../services/runtimeSafetyService.js";
 
 let interval: NodeJS.Timeout | null = null;
 let running = false;
@@ -19,8 +20,13 @@ export function startPaperPositionMonitorWorker(intervalSeconds = 15) {
     if (running) return;
     running = true;
     try {
+      await runtimeSafetyService.heartbeat("paper-position-monitor", "RUNNING");
       await paperPositionMonitorService.checkOpenPositions(50);
+      await runtimeSafetyService.heartbeat("paper-position-monitor", "OK");
     } catch (error) {
+      await runtimeSafetyService.heartbeat("paper-position-monitor", "ERROR", {
+        error: error instanceof Error ? error.message : "Unknown error"
+      }).catch(() => undefined);
       logger.warn("[PAPER_POSITION_ERROR]", { error: error instanceof Error ? error.message : "Unknown paper monitor worker error" });
     } finally {
       running = false;

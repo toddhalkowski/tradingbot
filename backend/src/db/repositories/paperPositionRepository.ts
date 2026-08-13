@@ -91,7 +91,7 @@ export const paperPositionRepository = {
     const rows = await prisma.$queryRawUnsafe<PaperPositionRow[]>(
       `SELECT ${selectPaperPosition}
        FROM paper_positions
-       WHERE status IN ('OPEN', 'PARTIAL')
+       WHERE status IN ('OPEN', 'PARTIALLY_CLOSED')
        ORDER BY entry_ts DESC
        LIMIT $1`,
       limit
@@ -114,7 +114,7 @@ export const paperPositionRepository = {
     const rows = await prisma.$queryRawUnsafe<PaperPositionRow[]>(
       `SELECT ${selectPaperPosition}
        FROM paper_positions
-       WHERE status IN ('OPEN', 'PARTIAL')
+       WHERE status IN ('OPEN', 'PARTIALLY_CLOSED')
          AND (
           ($1::text IS NOT NULL AND lower(token_address) = lower($1::text))
           OR ($2::text IS NOT NULL AND lower(pair_address) = lower($2::text))
@@ -134,35 +134,6 @@ export const paperPositionRepository = {
           peak_liquidity_usd = ${peakLiquidityUsd},
           updated_at = now()
       WHERE id = ${id}::uuid
-    `;
-  },
-
-  async markTp1(id: string) {
-    await prisma.$executeRaw`
-      UPDATE paper_positions
-      SET tp1_hit = true,
-          status = CASE WHEN status = 'OPEN' THEN 'PARTIAL' ELSE status END,
-          updated_at = now()
-      WHERE id = ${id}::uuid
-    `;
-  },
-
-  async closePosition(input: {
-    id: string;
-    exitPriceUsd: number;
-    realizedPnlUsd: number;
-    realizedReturnPct: number;
-    status?: "CLOSED" | "STOPPED";
-  }) {
-    await prisma.$executeRaw`
-      UPDATE paper_positions
-      SET status = ${input.status ?? "CLOSED"},
-          exit_ts = now(),
-          exit_price_usd = ${input.exitPriceUsd},
-          realized_pnl_usd = ${input.realizedPnlUsd},
-          realized_return_pct = ${input.realizedReturnPct},
-          updated_at = now()
-      WHERE id = ${input.id}::uuid
     `;
   },
 
@@ -215,10 +186,11 @@ export const paperPositionRepository = {
     marketCap?: number | null;
     liquidityUsd?: number | null;
     volume1h?: number | null;
+    strategyLane?: "V3" | "V5" | "V8";
   }) {
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`
       INSERT INTO paper_positions (
-        paper_account_id, buy_signal_id, source_wallet, token_address, pair_address, token_name, token_symbol,
+        paper_account_id, buy_signal_id, source_wallet, strategy_lane, token_address, pair_address, token_name, token_symbol,
         dex_screener_url, chain_id, dex_id, entry_ts, opened_at, entry_price_usd, average_entry_price_usd,
         current_price_usd, quantity, notional_usd, initial_position_size_usd, remaining_position_size_usd,
         initial_token_amount, remaining_token_amount, peak_price_usd, max_price_usd, min_price_usd,
@@ -226,7 +198,7 @@ export const paperPositionRepository = {
         current_volume_1h, status
       )
       VALUES (
-        ${input.paperAccountId}::uuid, ${input.buySignalId ?? null}::uuid, 'PAPER_BOT',
+        ${input.paperAccountId}::uuid, ${input.buySignalId ?? null}::uuid, 'PAPER_BOT', ${input.strategyLane ?? "V3"},
         ${input.tokenAddress}, ${input.pairAddress}, ${input.tokenName ?? null}, ${input.tokenSymbol ?? null},
         ${input.dexScreenerUrl ?? null}, ${input.chainId}, ${input.dexId ?? null}, now(), now(),
         ${input.entryPriceUsd}, ${input.entryPriceUsd}, ${input.entryPriceUsd}, ${input.tokenAmount},
@@ -243,7 +215,7 @@ export const paperPositionRepository = {
   async findPaperTradingById(id: string) {
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT
-        id, paper_account_id AS "paperAccountId", buy_signal_id AS "buySignalId", token_address AS "tokenAddress",
+        id, paper_account_id AS "paperAccountId", buy_signal_id AS "buySignalId", strategy_lane AS "strategyLane", token_address AS "tokenAddress",
         pair_address AS "pairAddress", token_name AS "tokenName", token_symbol AS "tokenSymbol",
         dex_screener_url AS "dexScreenerUrl", chain_id AS "chainId", dex_id AS "dexId", status,
         entry_price_usd AS "entryPriceUsd", average_entry_price_usd AS "averageEntryPriceUsd",
@@ -266,11 +238,11 @@ export const paperPositionRepository = {
     return rows[0] ? mapPaperTradingPosition(rows[0]) : null;
   },
 
-  async listPaperTrading(input: { status?: "open" | "closed" | "all"; limit?: number } = {}) {
+  async listPaperTrading(input: { status?: "open" | "closed" | "all"; limit?: number; paperAccountId?: string } = {}) {
     const status = input.status ?? "all";
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT
-        id, paper_account_id AS "paperAccountId", buy_signal_id AS "buySignalId", token_address AS "tokenAddress",
+        id, paper_account_id AS "paperAccountId", buy_signal_id AS "buySignalId", strategy_lane AS "strategyLane", token_address AS "tokenAddress",
         pair_address AS "pairAddress", token_name AS "tokenName", token_symbol AS "tokenSymbol",
         dex_screener_url AS "dexScreenerUrl", chain_id AS "chainId", dex_id AS "dexId", status,
         entry_price_usd AS "entryPriceUsd", average_entry_price_usd AS "averageEntryPriceUsd",
@@ -287,6 +259,7 @@ export const paperPositionRepository = {
         closed_at AS "closedAt", exit_reason AS "exitReason", created_at AS "createdAt", updated_at AS "updatedAt"
        FROM paper_positions
        WHERE paper_account_id IS NOT NULL
+         AND ($3::uuid IS NULL OR paper_account_id = $3::uuid)
          AND (
           $1::text = 'all'
           OR ($1::text = 'open' AND status IN ('OPEN', 'PARTIALLY_CLOSED'))
@@ -295,19 +268,22 @@ export const paperPositionRepository = {
        ORDER BY COALESCE(opened_at, created_at) DESC
        LIMIT $2`,
       status,
-      Math.min(input.limit ?? 100, 250)
+      Math.min(input.limit ?? 100, 250),
+      input.paperAccountId ?? null
     );
     return rows.map(mapPaperTradingPosition);
   },
 
-  async findOpenPaperTradingByToken(tokenAddress: string) {
+  async findOpenPaperTradingByToken(tokenAddress: string, paperAccountId?: string) {
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT id FROM paper_positions
        WHERE paper_account_id IS NOT NULL
+         AND ($2::uuid IS NULL OR paper_account_id = $2::uuid)
          AND status IN ('OPEN', 'PARTIALLY_CLOSED')
          AND lower(token_address) = lower($1)
        LIMIT 1`,
-      tokenAddress
+      tokenAddress,
+      paperAccountId ?? null
     );
     return rows[0]?.id ? this.findPaperTradingById(String(rows[0].id)) : null;
   },
@@ -344,6 +320,15 @@ export const paperPositionRepository = {
     return this.findPaperTradingById(input.id);
   },
 
+  async markTp1Hit(id: string) {
+    await prisma.$executeRaw`
+      UPDATE paper_positions
+      SET tp1_hit = true,
+          updated_at = now()
+      WHERE id = ${id}::uuid
+    `;
+  },
+
   async applyPaperSell(input: {
     id: string;
     remainingTokenAmount: number;
@@ -359,7 +344,9 @@ export const paperPositionRepository = {
       SET remaining_token_amount = ${input.remainingTokenAmount},
           remaining_position_size_usd = ${input.remainingPositionSizeUsd},
           realized_pnl_usd = COALESCE(realized_pnl_usd, 0) + ${input.realizedPnlUsd},
-          realized_return_pct = ${input.realizedPnlPercent},
+          realized_return_pct =
+            (round(COALESCE(realized_pnl_usd, 0) + ${input.realizedPnlUsd}, 2)
+              / NULLIF(initial_position_size_usd, 0)) * 100,
           current_price_usd = ${input.currentPriceUsd},
           status = ${input.status},
           closed_at = CASE WHEN ${input.status} IN ('CLOSED', 'STOPPED_OUT', 'TAKE_PROFIT_CLOSED', 'EMERGENCY_CLOSED', 'EXPIRED') THEN now() ELSE closed_at END,
@@ -394,6 +381,7 @@ export function mapPaperTradingPosition(row: Record<string, unknown>) {
     id: String(row.id),
     paperAccountId: stringField(row, "paperAccountId"),
     buySignalId: stringField(row, "buySignalId"),
+    strategyLane: String(row.strategyLane ?? "V3"),
     tokenAddress: String(row.tokenAddress),
     pairAddress: String(row.pairAddress),
     tokenName: stringField(row, "tokenName"),

@@ -50,7 +50,11 @@ export function calculateWindowMetric(windowName: string, outcomes: TradeOutcome
 
 export const strategyPerformanceService = {
   calculateWindows(outcomes: TradeOutcomeAnalysis[], windows: number[]) {
-    const sorted = [...outcomes].sort((a, b) => a.paperPositionId.localeCompare(b.paperPositionId));
+    const sorted = [...outcomes].sort((a, b) => {
+      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return aTime - bTime || a.paperPositionId.localeCompare(b.paperPositionId);
+    });
     return [
       ...windows.map((size) => calculateWindowMetric(`last_${size}`, sorted.slice(-size))),
       calculateWindowMetric("all_time", sorted)

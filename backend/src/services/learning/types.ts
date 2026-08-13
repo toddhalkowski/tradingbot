@@ -82,6 +82,7 @@ export type TradeOutcomeAnalysis = {
   wasExitTooEarly: boolean;
   wasExitTooLate: boolean;
   tradeQualityScore: number;
+  createdAt?: string;
 };
 
 export type StrategySuggestionDraft = {

@@ -11,6 +11,7 @@ import { paperSellExecutionService } from "./paperSellExecutionService.js";
 import { paperTradeMetricsService } from "./paperTradeMetricsService.js";
 import { assertPaperTradingOnly } from "./paperTradingGuard.js";
 import { tokenEnrichmentService } from "../tokenEnrichmentService.js";
+import { positionMarketTimelineRepository } from "../../db/repositories/positionMarketTimelineRepository.js";
 
 export const paperTradingService = {
   async status() {
@@ -49,25 +50,28 @@ export const paperTradingService = {
     return paperAccountService.summary();
   },
 
-  orders() {
-    return paperOrderRepository.list(150);
+  async orders() {
+    const account = await paperAccountService.getOrCreateDefaultAccount();
+    return paperOrderRepository.list(150, account.id);
   },
 
   async positions() {
+    const account = await paperAccountService.getOrCreateDefaultAccount();
     const [open, closed] = await Promise.all([
-      paperPositionRepository.listPaperTrading({ status: "open", limit: 200 }),
-      paperPositionRepository.listPaperTrading({ status: "closed", limit: 200 })
+      paperPositionRepository.listPaperTrading({ status: "open", limit: 200, paperAccountId: account.id }),
+      paperPositionRepository.listPaperTrading({ status: "closed", limit: 200, paperAccountId: account.id })
     ]);
     return { open, closed };
   },
 
   async positionDetail(id: string) {
-    const [position, fills, events] = await Promise.all([
+    const [position, fills, events, marketTimeline] = await Promise.all([
       paperPositionRepository.findPaperTradingById(id),
       paperFillRepository.listForPosition(id),
-      paperTradeEventRepository.list({ positionId: id, limit: 100 })
+      paperTradeEventRepository.list({ positionId: id, limit: 100 }),
+      positionMarketTimelineRepository.list(id)
     ]);
-    return { position, fills, events };
+    return { position, fills, events, marketTimeline };
   },
 
   events() {
@@ -111,7 +115,8 @@ export const paperTradingService = {
     const config = getPaperTradingConfig();
     if (!config.autoBuyEnabled) return { processed: 0, results: [], skipped: "Paper auto-buy disabled." };
     assertPaperTradingOnly();
-    const signals = await buySignalRepository.listUnprocessedBuyNow(limit);
+    const expired = await buySignalRepository.expireStalePending(3);
+    const signals = await buySignalRepository.listUnprocessedBuyNow(limit, 3);
     const results = [];
     for (const signal of signals) {
       results.push(await paperBuyExecutionService.processBuySignal(signal.id).catch((error) => ({
@@ -120,7 +125,7 @@ export const paperTradingService = {
         error: error instanceof Error ? error.message : "Unknown paper buy error"
       })));
     }
-    return { processed: results.length, results };
+    return { processed: results.length, expired, results };
   },
 
   async refreshMetrics() {

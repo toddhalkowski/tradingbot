@@ -9,7 +9,7 @@ export function CompactTable({
   className?: string;
 }) {
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-cyan-300/10 bg-black/40", className)}>
+    <div className={cn("command-panel hud-corners overflow-hidden rounded-2xl border border-emerald-300/10 bg-black/45 shadow-[0_24px_80px_rgba(0,0,0,0.28)]", className)}>
       <div className="max-h-[calc(100vh-245px)] overflow-auto">{children}</div>
     </div>
   );

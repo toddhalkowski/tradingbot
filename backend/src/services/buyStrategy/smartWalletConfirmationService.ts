@@ -16,6 +16,10 @@ type SmartWalletRow = {
   averageWalletScore: { toString(): string } | number | null;
   highestWalletScore: number | null;
   averageParserConfidence: { toString(): string } | number | null;
+  shadowBuys30m: number;
+  shadowSells30m: number;
+  shadowNetFlowUsd: { toString(): string } | number | null;
+  shadowWalletCount: number;
 };
 
 function toNumber(value: { toString(): string } | number | null | undefined) {
@@ -74,7 +78,7 @@ async function getSolanaTrackerConfirmation(tokenAddress: string) {
       trackedWalletRepository.top()
     ]);
     const qualifiedWallets = new Set(activeWallets
-      .filter((wallet) => ["ACTIVE_TOP", "ACTIVE_TOP_150", "MANUAL_PINNED"].includes(wallet.trackingStatus))
+      .filter((wallet) => wallet.trackingStatus === "QUALIFIED_ACTIVE")
       .map((wallet) => wallet.address.toLowerCase()));
     const knownWalletOverlap = candidates.filter((candidate) => qualifiedWallets.has(candidate.wallet.toLowerCase())).length;
     const data = {
@@ -101,29 +105,37 @@ export const smartWalletConfirmationService = {
     const rows = await prisma.$queryRaw<SmartWalletRow[]>`
         SELECT
           COUNT(DISTINCT we.wallet_id) FILTER (
-            WHERE we.event_type = 'BUY'
+            WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY'
             AND COALESCE(we.event_time, we.created_at) >= now() - interval '15 minutes'
           )::int AS "buys15m",
           COUNT(DISTINCT we.wallet_id) FILTER (
-            WHERE we.event_type = 'BUY'
+            WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY'
             AND COALESCE(we.event_time, we.created_at) >= now() - interval '30 minutes'
           )::int AS "buys30m",
           COUNT(DISTINCT we.wallet_id) FILTER (
-            WHERE we.event_type = 'BUY'
+            WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY'
             AND COALESCE(we.event_time, we.created_at) >= now() - interval '2 hours'
           )::int AS "buys2h",
           COUNT(DISTINCT we.wallet_id) FILTER (
-            WHERE we.event_type = 'SELL'
+            WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'SELL'
             AND COALESCE(we.event_time, we.created_at) >= now() - interval '30 minutes'
           )::int AS "sells30m",
           COUNT(DISTINCT we.wallet_id) FILTER (
-            WHERE we.event_type = 'SELL'
+            WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'SELL'
             AND COALESCE(we.event_time, we.created_at) >= now() - interval '2 hours'
           )::int AS "sells2h",
-          COALESCE(SUM(CASE WHEN we.event_type = 'BUY' THEN COALESCE(we.value_usd, 0) ELSE -COALESCE(we.value_usd, 0) END), 0) AS "netFlowUsd",
-          AVG(tw.wallet_score) FILTER (WHERE we.event_type = 'BUY') AS "averageWalletScore",
-          MAX(tw.wallet_score) FILTER (WHERE we.event_type = 'BUY')::int AS "highestWalletScore",
-          AVG(we.parser_confidence) AS "averageParserConfidence"
+          COALESCE(SUM(CASE WHEN tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY' THEN COALESCE(we.value_usd, 0)
+            WHEN tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'SELL' THEN -COALESCE(we.value_usd, 0) ELSE 0 END), 0) AS "netFlowUsd",
+          AVG(tw.wallet_score) FILTER (WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY') AS "averageWalletScore",
+          MAX(tw.wallet_score) FILTER (WHERE tw.tracking_status = 'QUALIFIED_ACTIVE' AND we.event_type = 'BUY')::int AS "highestWalletScore",
+          AVG(we.parser_confidence) FILTER (WHERE tw.tracking_status = 'QUALIFIED_ACTIVE') AS "averageParserConfidence"
+          ,COUNT(DISTINCT we.wallet_id) FILTER (WHERE tw.tracking_status = 'QUALIFIED_SHADOW'
+            AND we.event_type = 'BUY' AND COALESCE(we.event_time, we.created_at) >= now() - interval '30 minutes')::int AS "shadowBuys30m"
+          ,COUNT(DISTINCT we.wallet_id) FILTER (WHERE tw.tracking_status = 'QUALIFIED_SHADOW'
+            AND we.event_type = 'SELL' AND COALESCE(we.event_time, we.created_at) >= now() - interval '30 minutes')::int AS "shadowSells30m"
+          ,COALESCE(SUM(CASE WHEN tw.tracking_status = 'QUALIFIED_SHADOW' AND we.event_type = 'BUY' THEN COALESCE(we.value_usd, 0)
+            WHEN tw.tracking_status = 'QUALIFIED_SHADOW' AND we.event_type = 'SELL' THEN -COALESCE(we.value_usd, 0) ELSE 0 END), 0) AS "shadowNetFlowUsd"
+          ,COUNT(DISTINCT we.wallet_id) FILTER (WHERE tw.tracking_status = 'QUALIFIED_SHADOW')::int AS "shadowWalletCount"
         FROM wallet_events we
         JOIN tracked_wallets tw ON tw.id = we.wallet_id
         WHERE lower(we.token_mint) = lower(${tokenAddress})
@@ -131,7 +143,7 @@ export const smartWalletConfirmationService = {
           AND we.parser_confidence >= ${config.minSmartWalletParserConfidence}
           AND tw.is_active = true
           AND tw.is_blacklisted = false
-          AND tw.tracking_status IN ('ACTIVE_TOP', 'ACTIVE_TOP_150', 'MANUAL_PINNED')
+          AND tw.tracking_status IN ('QUALIFIED_ACTIVE', 'QUALIFIED_SHADOW')
       `;
 
     const row = rows[0];
@@ -155,6 +167,10 @@ export const smartWalletConfirmationService = {
       averageWalletScore: toNumber(row?.averageWalletScore),
       highestWalletScore: row?.highestWalletScore ?? null,
       averageParserConfidence: toNumber(row?.averageParserConfidence),
+      shadowBuys30m: row?.shadowBuys30m ?? 0,
+      shadowSells30m: row?.shadowSells30m ?? 0,
+      shadowNetFlowUsd: toNumber(row?.shadowNetFlowUsd) ?? 0,
+      shadowWalletCount: row?.shadowWalletCount ?? 0,
       ...solanaTracker,
       confirmationLevel: "none"
     };

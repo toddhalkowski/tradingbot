@@ -11,7 +11,7 @@ export function DataSourceStatusPill({
       </div>
       <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
         <span className="h-2 w-2 rounded-full bg-emerald-300/80" />
-        <span>Neon: Online</span>
+        <span>Railway PostgreSQL: Online</span>
         <span className="text-slate-700">/</span>
         <span>Last sync: {lastSync}</span>
       </div>

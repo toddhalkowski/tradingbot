@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
 import { trackedWalletRepository } from "../db/repositories/trackedWalletRepository.js";
 import { walletTransactionRepository } from "../db/repositories/walletTransactionRepository.js";
 import { walletTrackingService } from "./walletTrackingService.js";
@@ -9,10 +9,10 @@ export const walletBackfillService = {
   async backfillWallet(walletId: string, options: { limit?: number } = {}) {
     const wallet = await trackedWalletRepository.find(walletId);
     if (!wallet) throw new Error("Wallet not found.");
-    if (!quickNodeClient.isConfigured()) throw new Error("QuickNode RPC is not configured.");
+    if (!solanaReadClient.isConfigured()) throw new Error("Solana read RPC is not configured.");
 
     const limit = Math.min(options.limit ?? env.quickNodeBackfillLimit, env.quickNodeBackfillLimit);
-    const signatures = await quickNodeClient.getSignaturesForAddress(wallet.address, { limit });
+    const signatures = await solanaReadClient.getSignaturesForAddress(wallet.address, { limit, priority: "QUALIFIED_WALLET" });
     let processed = 0;
     let skipped = 0;
     let lastSignature: string | undefined;

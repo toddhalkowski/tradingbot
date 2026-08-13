@@ -35,6 +35,7 @@ export const paperTradeEventRepository = {
       `SELECT id, paper_position_id AS "paperPositionId", paper_order_id AS "paperOrderId",
         event_type AS "eventType", title, message, price_usd AS "priceUsd", pnl_usd AS "pnlUsd",
         pnl_percent AS "pnlPercent", token_amount AS "tokenAmount", position_size_usd AS "positionSizeUsd",
+        metadata_json AS "metadataJson",
         created_at AS "createdAt"
        FROM paper_trade_events
        WHERE ($1::uuid IS NULL OR paper_position_id = $1::uuid)
@@ -55,6 +56,7 @@ export const paperTradeEventRepository = {
       pnlPercent: row.pnlPercent === null ? null : Number((row.pnlPercent as { toString(): string }).toString()),
       tokenAmount: row.tokenAmount === null ? null : Number((row.tokenAmount as { toString(): string }).toString()),
       positionSizeUsd: row.positionSizeUsd === null ? null : Number((row.positionSizeUsd as { toString(): string }).toString()),
+      metadataJson: row.metadataJson ?? null,
       createdAt: (row.createdAt as Date).toISOString()
     }));
   }

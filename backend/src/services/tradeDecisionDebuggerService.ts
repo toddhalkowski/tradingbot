@@ -77,7 +77,10 @@ function improvementFor(reason: BuySignalReason, signal: BuySignal) {
     failed_signal_cooldown: `Wait for the ${config.failedSignalCooldownMinutes}-minute failed-signal cooldown to expire.`,
     duplicate_token_identity: "Use the contract and pair address to verify identity. This strategy rejects same-name/same-symbol clones when an older stronger pair already exists.",
     smart_wallets_net_selling: "Top smart wallets need positive net flow and fewer recent sells.",
+    missing_narrative_or_market_quality: "Needs either credible multi-author X narrative or exceptional liquidity, volume, transaction activity, and buy pressure.",
     price_too_overextended_5m: `5-minute price change needs to cool below ${config.maxPriceChange5m}%.`,
+    falling_knife_5m: "Wait until the rolling five-minute decline improves above -12%. Volume cannot override an active crash.",
+    downturn_not_recovered: "Wait for a later live observation confirming at least a 2% price recovery before entering the pullback.",
     price_too_overextended_24h: `24-hour price change needs to cool below ${config.maxPriceChange24hForNewBuy}%.`,
     dangerous_liquidity_ratio: "Liquidity-to-market-cap ratio needs to rise above 1%.",
     sells_heavily_dominate: `Buy/sell ratio needs to improve above ${config.minBuySellRatio5m}.`,
@@ -98,7 +101,7 @@ function generalNextStep(signal: BuySignal, failedReasons: BuySignalReason[]) {
   if (signal.paperTradeStatus === "PAPER_BOUGHT" || signal.paperPositionId) {
     return "Paper entry was created. Monitor sell rules, liquidity, smart-wallet exits, and trailing stops.";
   }
-  if (signal.recommendation === "BUY_NOW" && signal.paperTradeStatus === "ERROR") {
+  if (signal.recommendation === "BUY_NOW" && signal.paperTradeStatus === "PAPER_EXECUTION_ERROR") {
     return "The signal qualified, but paper execution failed. Check paper-trading events and backend logs.";
   }
   if (signal.recommendation === "BUY_NOW") {
@@ -196,7 +199,7 @@ function explainUnevaluatedToken(token: LatestToken) {
     buyScore: null,
     riskLevel: "not_checked",
     status: "not_evaluated",
-    paperTradeStatus: "NOT_PROCESSED",
+    paperTradeStatus: "AWAITING_PAPER_EVALUATION",
     rejectionReason: "This token has been saved from DEX Screener but has not been evaluated by the buy strategy yet.",
     nextConditionToImprove: "Run the buy strategy or evaluate this token to get a full filter, risk-gate, score, and smart-wallet explanation.",
     market: {

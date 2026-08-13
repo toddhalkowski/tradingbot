@@ -1,8 +1,8 @@
 import { env } from "../config/env.js";
 import { dexScreenerClient } from "../integrations/dexScreener/dexScreenerClient.js";
 import type { NormalizedDexPair } from "../integrations/dexScreener/dexScreenerTypes.js";
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
-import type { QuickNodeTransaction } from "../integrations/quicknode/quickNodeTypes.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
+import type { SolanaReadTransaction } from "../integrations/solanaRead/solanaReadTypes.js";
 import { mapTrackedWallet, trackedWalletRepository } from "../db/repositories/trackedWalletRepository.js";
 import { walletCandidateRepository, mapWalletCandidate } from "../db/repositories/walletCandidateRepository.js";
 import { walletTrackingService } from "./walletTrackingService.js";
@@ -35,7 +35,7 @@ function pubkeyFromAccountKey(accountKey: string | { pubkey?: string; signer?: b
   return { pubkey: accountKey.pubkey, signer: Boolean(accountKey.signer) };
 }
 
-function extractCandidateWallets(transaction: QuickNodeTransaction, excludedAddresses: Set<string>) {
+function extractCandidateWallets(transaction: SolanaReadTransaction, excludedAddresses: Set<string>) {
   const candidates = new Set<string>();
   const accountKeys = transaction.transaction?.message?.accountKeys ?? [];
   for (const accountKey of accountKeys) {
@@ -63,8 +63,8 @@ export const smartWalletDiscoveryService = {
     if (!env.enableCandidateDiscovery) {
       return { discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "Candidate discovery is disabled." };
     }
-    if (!quickNodeClient.isConfigured()) {
-      return { discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "QuickNode RPC is not configured." };
+    if (!solanaReadClient.isConfigured()) {
+      return { discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "Solana read RPC is not configured." };
     }
 
     const events = await dexScreenerClient.discoverSolanaEvents();
@@ -80,7 +80,7 @@ export const smartWalletDiscoveryService = {
 
     for (const pair of pairs) {
       const excluded = new Set([pair.tokenAddress, pair.pairAddress]);
-      const signatures = await quickNodeClient.getSignaturesForAddress(pair.tokenAddress, {
+      const signatures = await solanaReadClient.getSignaturesForAddress(pair.tokenAddress, {
         limit: env.walletDiscoverySignaturesPerToken
       }).catch((error) => {
         logger.warn("Candidate discovery token signature fetch failed", { token: pair.tokenAddress, error: error instanceof Error ? error.message : "Unknown error" });
@@ -88,7 +88,7 @@ export const smartWalletDiscoveryService = {
       });
 
       await Promise.all(signatures.map(async (signatureInfo) => {
-        const transaction = await quickNodeClient.getTransaction(signatureInfo.signature).catch(() => null);
+        const transaction = await solanaReadClient.getTransaction(signatureInfo.signature).catch(() => null);
         if (!transaction) return;
         const wallets = extractCandidateWallets(transaction, excluded);
         for (const address of wallets) {
@@ -143,13 +143,13 @@ export const smartWalletDiscoveryService = {
         name: `Candidate ${shortSolanaAddress(candidate.address)}`,
         address: candidate.address,
         label: "candidate",
-        notes: "Discovered from bounded DEX Screener + QuickNode candidate evaluation.",
+        notes: "Discovered from bounded DEX Screener plus Solana read-provider candidate evaluation.",
         backfill: false
       });
       const walletRecord = await trackedWalletRepository.find(wallet.id);
       if (!walletRecord) continue;
 
-      const signatures = await quickNodeClient.getSignaturesForAddress(candidate.address, {
+      const signatures = await solanaReadClient.getSignaturesForAddress(candidate.address, {
         limit: Math.min(env.candidateEvaluationSignatureLimit, env.maxCandidateBackfillSignatures)
       }).catch(() => []);
       for (const signatureInfo of signatures.reverse()) {

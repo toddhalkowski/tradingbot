@@ -2,6 +2,9 @@
   "name": "ai-smart-money-trading-dashboard",
   "private": true,
   "version": "0.1.0",
+  "engines": {
+    "node": ">=20 <23"
+  },
   "description": "Phase 1 mock-data AI smart money meme coin trading dashboard.",
   "scripts": {
     "dev": "concurrently \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",

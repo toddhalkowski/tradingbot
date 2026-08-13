@@ -20,6 +20,15 @@ export function realizedSellPnl(input: {
   return { grossProceedsUsd, netProceedsUsd, costBasisSold, pnlUsd, pnlPercent };
 }
 
+export function cumulativeRealizedReturnPercent(input: {
+  priorRealizedPnlUsd: number;
+  newRealizedPnlUsd: number;
+  initialPositionSizeUsd: number;
+}) {
+  if (!Number.isFinite(input.initialPositionSizeUsd) || input.initialPositionSizeUsd <= 0) return 0;
+  return ((input.priorRealizedPnlUsd + input.newRealizedPnlUsd) / input.initialPositionSizeUsd) * 100;
+}
+
 export function percentChange(current: number, base: number) {
   if (!Number.isFinite(current) || !Number.isFinite(base) || base <= 0) return 0;
   return (current / base - 1) * 100;

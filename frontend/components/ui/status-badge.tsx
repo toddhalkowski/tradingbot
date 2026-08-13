@@ -2,16 +2,16 @@ import type { Recommendation, RiskLevel, WalletStatus } from "@shared/types";
 import { cn } from "@/lib/utils/cn";
 
 const toneMap = {
-  green: "border-emerald-300/25 bg-emerald-400/10 text-emerald-200",
-  cyan: "border-cyan-300/25 bg-cyan-400/10 text-cyan-200",
-  amber: "border-amber-300/25 bg-amber-400/10 text-amber-200",
-  red: "border-red-300/25 bg-red-400/10 text-red-200",
-  slate: "border-slate-300/20 bg-slate-400/10 text-slate-200"
+  green: "border-emerald-300/20 bg-emerald-400/[0.07] text-emerald-200",
+  cyan: "border-cyan-300/20 bg-cyan-400/[0.07] text-cyan-200",
+  amber: "border-amber-300/20 bg-amber-400/[0.07] text-amber-200",
+  red: "border-red-300/20 bg-red-400/[0.07] text-red-200",
+  slate: "border-slate-300/15 bg-slate-400/[0.06] text-slate-300"
 };
 
 export function StatusBadge({ label, tone = "slate" }: { label: string; tone?: keyof typeof toneMap }) {
   return (
-    <span className={cn("inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold", toneMap[tone])}>
+    <span className={cn("inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] backdrop-blur", toneMap[tone])}>
       {label}
     </span>
   );

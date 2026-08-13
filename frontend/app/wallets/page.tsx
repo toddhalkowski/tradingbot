@@ -11,7 +11,7 @@ export default async function WalletsPage() {
   ]);
   const candidatePreview = candidates.slice(0, 8);
   const hasLearningWallets = walletStatus.learningActiveWalletCount > 0;
-  const quickNodeOnline = walletStatus.rpc.online || walletStatus.rpc.rpcOnline;
+  const solanaRpcOnline = walletStatus.rpc.online || walletStatus.rpc.rpcOnline;
   const solanaTrackerOnline = walletStatus.solanaTracker?.online ?? false;
   const solanaTrackerConfigured = walletStatus.solanaTracker?.configured ?? false;
   const solanaTrackerEnabled = walletStatus.solanaTracker?.enabled ?? false;
@@ -22,7 +22,7 @@ export default async function WalletsPage() {
         <p className="text-sm uppercase tracking-[0.28em] text-cyan-200/70">Smart wallets</p>
         <h2 className="mt-2 text-3xl font-semibold text-white">Smart Wallets</h2>
         <p className="mt-3 max-w-2xl text-slate-400">
-          Tracking qualified Solana meme coin wallets for paper-trade confirmation. SolanaTracker can surface trader candidates and token risk hints, while QuickNode verifies public wallet activity before any wallet becomes trusted.
+          Tracking qualified Solana meme coin wallets for paper-trade confirmation. SolanaTracker can surface trader candidates and token-risk hints, while the active Solana read provider verifies public wallet activity before any wallet becomes trusted.
         </p>
         {walletStatus.activeTrackedWalletCount < walletStatus.currentActiveWalletTarget ? (
           <p className="mt-2 max-w-3xl text-sm text-amber-100/80">
@@ -40,7 +40,7 @@ export default async function WalletsPage() {
           <StatusBadge label={`Future max: ${walletStatus.maxTrackedWallets}`} tone="cyan" />
           <StatusBadge label={`Discovery: ${walletStatus.discovery?.version ?? "legacy"}`} tone="cyan" />
           <StatusBadge label={`Paused: ${walletStatus.pausedWalletCount}`} tone="slate" />
-          <StatusBadge label={quickNodeOnline ? "QuickNode online" : "QuickNode offline"} tone={quickNodeOnline ? "green" : "slate"} />
+          <StatusBadge label={solanaRpcOnline ? "Solana RPC online" : "Solana RPC offline"} tone={solanaRpcOnline ? "green" : "slate"} />
           <StatusBadge label={solanaTrackerOnline ? "SolanaTracker online" : solanaTrackerEnabled ? "SolanaTracker offline" : solanaTrackerConfigured ? "SolanaTracker disabled" : "SolanaTracker missing"} tone={solanaTrackerOnline ? "green" : solanaTrackerConfigured ? "amber" : "slate"} />
           <StatusBadge label={walletStatus.lastRankingRun?.finishedAt ? `Last ranking: ${walletStatus.lastRankingRun.finishedAt.slice(0, 16).replace("T", " ")}` : "Ranking not run yet"} tone="amber" />
         </div>
@@ -85,7 +85,7 @@ export default async function WalletsPage() {
           <p className="text-sm uppercase tracking-[0.22em] text-cyan-200/70">Candidate review</p>
           <h3 className="mt-2 text-xl font-semibold text-white">Candidate Wallets</h3>
           <p className="mt-2 text-sm text-slate-400">
-            Candidates may come from SolanaTracker trader data or DEX Screener trade-first discovery, then get evaluated with recent QuickNode signatures. Incomplete wallets are labeled needs more data instead of rejected, and a few may be learning-active while the parser gathers more evidence.
+            Candidates may come from SolanaTracker trader data or DEX Screener trade-first discovery, then get evaluated with recent on-chain signatures. Incomplete wallets are labeled needs more data instead of rejected, and a few may be learning-active while the parser gathers more evidence.
           </p>
         </div>
         <div className="overflow-x-auto">

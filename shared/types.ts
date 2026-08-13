@@ -83,7 +83,8 @@ export interface Coin {
   liquidity: number;
   volume24h: number;
   change24h: number;
-  holderCount: number;
+  holderCount: number | null;
+  holderCountSource?: "verified" | "unavailable";
   smartWalletCount: number;
   riskLevel: RiskLevel;
   createdAt: string;

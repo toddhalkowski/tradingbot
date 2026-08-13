@@ -15,6 +15,12 @@ export type SolanaTrackerTokenRisk = {
   risks: string[];
   holderCount: number | null;
   topHolderPercent: number | null;
+  creatorAddress: string | null;
+  creatorHoldingPercent: number | null;
+  creatorRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
+  connectedWalletCount: number | null;
+  connectedWalletPercent: number | null;
+  connectedWalletRisk: "HIGH" | "ELEVATED" | "LOW" | "UNKNOWN";
   raw: unknown;
 };
 

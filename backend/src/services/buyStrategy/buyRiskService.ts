@@ -7,12 +7,17 @@ import { solanaTrackerClient } from "../../integrations/solanaTracker/solanaTrac
 import type { SolanaTrackerTokenRisk } from "../../integrations/solanaTracker/solanaTrackerTypes.js";
 import { logger } from "../../utils/logger.js";
 import type { BuyRiskState } from "./types.js";
+import { onChainOwnershipRiskService } from "./onChainOwnershipRiskService.js";
+import { env } from "../../config/env.js";
 
 type RiskRow = {
   openPositionCount: number;
   openTokenCount: number;
   buysToday: number;
   recentSellCount: number;
+  recentStopLossCount6h: number;
+  recentLossCount24h: number;
+  collapsedPairCount: number;
   failedSignalCount: number;
   portfolioExposureUsd: { toString(): string } | number | null;
 };
@@ -33,6 +38,38 @@ const liveIdentityCache = new Map<string, { expiresAt: number; rows: DuplicateId
 const LIVE_IDENTITY_CACHE_MS = 5 * 60_000;
 const solanaTrackerRiskCache = new Map<string, { expiresAt: number; risk: SolanaTrackerTokenRisk | null }>();
 const SOLANA_TRACKER_RISK_CACHE_MS = 10 * 60_000;
+const unknownOwnershipRisk = {
+  creatorAddress: null,
+  creatorHoldingPercent: null,
+  creatorRisk: "UNKNOWN" as const,
+  connectedWalletCount: null,
+  connectedWalletPercent: null,
+  connectedWalletRisk: "UNKNOWN" as const
+};
+
+let ownershipValidationCache: {
+  expiresAt: number;
+  value: { sampleSize: number; accuracyPercent: number | null; approved: boolean; status: "VALIDATED" | "INSUFFICIENT_SAMPLE" | "ACCURACY_TOO_LOW" | "RECORD_ONLY" };
+} | null = null;
+
+async function getOwnershipValidationStatus() {
+  if (ownershipValidationCache && ownershipValidationCache.expiresAt > Date.now()) return ownershipValidationCache.value;
+  const rows = await prisma.$queryRaw<Array<{ sampleSize: number; matches: number }>>`
+    SELECT COUNT(*) FILTER (WHERE is_match IS NOT NULL)::int AS "sampleSize",
+      COUNT(*) FILTER (WHERE is_match = true)::int AS matches
+    FROM helius_signal_validations
+    WHERE upper(signal_type) SIMILAR TO '%(OWNERSHIP|CREATOR|HOLDER|CONNECTED)%'
+  `;
+  const sampleSize = rows[0]?.sampleSize ?? 0;
+  const accuracyPercent = sampleSize > 0 ? (rows[0]?.matches ?? 0) / sampleSize * 100 : null;
+  const approved = !env.onChainIntelligenceRecordOnly && sampleSize >= 50 && (accuracyPercent ?? 0) >= 90;
+  const status = env.onChainIntelligenceRecordOnly ? "RECORD_ONLY" as const
+    : sampleSize < 50 ? "INSUFFICIENT_SAMPLE" as const
+      : (accuracyPercent ?? 0) < 90 ? "ACCURACY_TOO_LOW" as const : "VALIDATED" as const;
+  const value = { sampleSize, accuracyPercent, approved, status };
+  ownershipValidationCache = { expiresAt: Date.now() + 5 * 60_000, value };
+  return value;
+}
 
 function toNumber(value: { toString(): string } | number | null | undefined) {
   if (value === null || value === undefined) return 0;
@@ -55,27 +92,6 @@ function toDuplicateRow(pair: NormalizedDexPair): DuplicateIdentityRow {
 
 function marketValue(pair: Pick<NormalizedDexPair, "marketCap" | "fdv">) {
   return pair.marketCap ?? pair.fdv ?? 0;
-}
-
-function warrantsPaidRiskCheck(pair: NormalizedDexPair, config: BuyStrategyConfig) {
-  const marketCap = marketValue(pair);
-  const ageMinutes = pair.pairCreatedAt
-    ? Math.max(0, (Date.now() - pair.pairCreatedAt.getTime()) / 60_000)
-    : null;
-  const transactions5m = pair.buys5m + pair.sells5m;
-
-  return pair.chainId === "solana" &&
-    Boolean(pair.priceUsd && pair.pairAddress && pair.tokenAddress) &&
-    (pair.liquidityUsd ?? 0) >= config.minLiquidityUsd &&
-    pair.volume5m !== null && pair.volume5m !== undefined &&
-    pair.volume1h !== null && pair.volume1h !== undefined &&
-    transactions5m >= config.min5mTxns &&
-    marketCap >= config.minMarketCapUsd &&
-    marketCap <= config.absoluteMaxMarketCapUsd &&
-    (ageMinutes === null || (
-      ageMinutes >= config.minPairAgeMinutes &&
-      ageMinutes <= config.maxPairAgeHours * 60
-    ));
 }
 
 function isOlderAndStronger(row: DuplicateIdentityRow, pair: NormalizedDexPair) {
@@ -194,7 +210,8 @@ async function checkSolanaTrackerRisk(tokenAddress: string) {
       solanaTrackerRugged: null,
       solanaTrackerRiskReasons: [],
       solanaTrackerHolderCount: null,
-      solanaTrackerTopHolderPercent: null
+      solanaTrackerTopHolderPercent: null,
+      ...unknownOwnershipRisk
     };
   }
 
@@ -207,7 +224,13 @@ async function checkSolanaTrackerRisk(tokenAddress: string) {
       solanaTrackerRugged: cached.risk?.rugged ?? null,
       solanaTrackerRiskReasons: cached.risk?.risks ?? [],
       solanaTrackerHolderCount: cached.risk?.holderCount ?? null,
-      solanaTrackerTopHolderPercent: cached.risk?.topHolderPercent ?? null
+      solanaTrackerTopHolderPercent: cached.risk?.topHolderPercent ?? null,
+      creatorAddress: cached.risk?.creatorAddress ?? null,
+      creatorHoldingPercent: cached.risk?.creatorHoldingPercent ?? null,
+      creatorRisk: cached.risk?.creatorRisk ?? "UNKNOWN",
+      connectedWalletCount: cached.risk?.connectedWalletCount ?? null,
+      connectedWalletPercent: cached.risk?.connectedWalletPercent ?? null,
+      connectedWalletRisk: cached.risk?.connectedWalletRisk ?? "UNKNOWN"
     };
   }
 
@@ -220,7 +243,13 @@ async function checkSolanaTrackerRisk(tokenAddress: string) {
       solanaTrackerRugged: risk.rugged,
       solanaTrackerRiskReasons: risk.risks,
       solanaTrackerHolderCount: risk.holderCount,
-      solanaTrackerTopHolderPercent: risk.topHolderPercent
+      solanaTrackerTopHolderPercent: risk.topHolderPercent,
+      creatorAddress: risk.creatorAddress,
+      creatorHoldingPercent: risk.creatorHoldingPercent,
+      creatorRisk: risk.creatorRisk,
+      connectedWalletCount: risk.connectedWalletCount,
+      connectedWalletPercent: risk.connectedWalletPercent,
+      connectedWalletRisk: risk.connectedWalletRisk
     };
   } catch (error) {
     logger.warn("[SOLANA_TRACKER_RISK_CHECK_FAILED]", {
@@ -234,35 +263,95 @@ async function checkSolanaTrackerRisk(tokenAddress: string) {
       solanaTrackerRugged: null,
       solanaTrackerRiskReasons: [],
       solanaTrackerHolderCount: null,
-      solanaTrackerTopHolderPercent: null
+      solanaTrackerTopHolderPercent: null,
+      ...unknownOwnershipRisk
     };
   }
 }
 
 export const buyRiskService = {
-  async getRiskState(pair: NormalizedDexPair, config: BuyStrategyConfig): Promise<BuyRiskState> {
+  async getRiskState(
+    pair: NormalizedDexPair,
+    config: BuyStrategyConfig,
+    allowPaidOnChain = false
+  ): Promise<BuyRiskState> {
     const tokenAddress = pair.tokenAddress;
     const rows = await prisma.$queryRaw<RiskRow[]>`
       SELECT
-        (SELECT COUNT(*)::int FROM paper_trades WHERE status = 'OPEN') AS "openPositionCount",
-        (SELECT COUNT(*)::int FROM paper_trades WHERE status = 'OPEN' AND lower(token_address) = lower(${tokenAddress})) AS "openTokenCount",
-        (SELECT COUNT(*)::int FROM paper_trades WHERE entry_time >= date_trunc('day', now())) AS "buysToday",
-        (SELECT COUNT(*)::int FROM paper_trades
+        (SELECT COUNT(*)::int FROM paper_positions
+          WHERE paper_account_id IS NOT NULL
+          AND strategy_lane = 'V3'
+          AND status IN ('OPEN', 'PARTIALLY_CLOSED')
+        ) AS "openPositionCount",
+        (SELECT COUNT(*)::int FROM paper_positions
+          WHERE paper_account_id IS NOT NULL
+          AND status IN ('OPEN', 'PARTIALLY_CLOSED')
+          AND lower(token_address) = lower(${tokenAddress})
+        ) AS "openTokenCount",
+        (SELECT COUNT(*)::int FROM paper_orders po
+          JOIN paper_positions pp ON pp.id = po.position_id
+          WHERE po.side = 'BUY'
+          AND po.status = 'FILLED'
+          AND pp.strategy_lane = 'V3'
+          AND po.created_at >= date_trunc('day', now())
+        ) AS "buysToday",
+        (SELECT COUNT(*)::int FROM paper_positions
           WHERE lower(token_address) = lower(${tokenAddress})
-          AND status <> 'OPEN'
-          AND COALESCE(exited_at, updated_at, created_at) >= now() - make_interval(mins => ${config.tokenRebuyCooldownMinutes}::int)
+          AND paper_account_id IS NOT NULL
+          AND strategy_lane = 'V3'
+          AND status NOT IN ('OPEN', 'PARTIALLY_CLOSED')
+          AND COALESCE(closed_at, exit_ts, updated_at) >= now() - make_interval(mins => ${config.tokenRebuyCooldownMinutes}::int)
         ) AS "recentSellCount",
+        (SELECT COUNT(*)::int FROM paper_positions
+          WHERE lower(token_address) = lower(${tokenAddress})
+          AND paper_account_id IS NOT NULL
+          AND strategy_lane = 'V3'
+          AND exit_reason = 'STOP_LOSS'
+          AND COALESCE(closed_at, exit_ts, updated_at) >= now() - interval '6 hours'
+        ) AS "recentStopLossCount6h",
+        (SELECT COUNT(*)::int FROM paper_positions
+          WHERE lower(token_address) = lower(${tokenAddress})
+          AND paper_account_id IS NOT NULL
+          AND strategy_lane = 'V3'
+          AND realized_pnl_usd < 0
+          AND status NOT IN ('OPEN', 'PARTIALLY_CLOSED')
+          AND COALESCE(closed_at, exit_ts, updated_at) >= now() - interval '24 hours'
+        ) AS "recentLossCount24h",
+        (SELECT COUNT(*)::int FROM paper_positions
+          WHERE lower(pair_address) = lower(${pair.pairAddress})
+          AND paper_account_id IS NOT NULL
+          AND (
+            exit_reason = 'LIQUIDITY_COLLAPSE'
+            OR (
+              exit_reason = 'V5_ADAPTIVE_EXIT'
+              AND entry_liquidity_usd > 0
+              AND current_liquidity_usd <= entry_liquidity_usd * 0.6
+            )
+          )
+        ) AS "collapsedPairCount",
         (SELECT COUNT(*)::int FROM buy_signals
           WHERE lower(token_address) = lower(${tokenAddress})
           AND recommendation IN ('REJECTED_RISK', 'DO_NOT_BUY')
           AND created_at >= now() - make_interval(mins => ${config.failedSignalCooldownMinutes}::int)
         ) AS "failedSignalCount",
-        (SELECT COALESCE(SUM(position_size_usd), 0) FROM paper_trades WHERE status = 'OPEN') AS "portfolioExposureUsd"
+        (SELECT COALESCE(SUM(remaining_position_size_usd), 0)
+          FROM paper_positions
+          WHERE paper_account_id IS NOT NULL
+          AND strategy_lane = 'V3'
+          AND status IN ('OPEN', 'PARTIALLY_CLOSED')
+        ) AS "portfolioExposureUsd"
     `;
     const row = rows[0];
-    const [duplicateIdentity, solanaTrackerRisk] = await Promise.all([
+    const rebuyBlockReason =
+      (row?.collapsedPairCount ?? 0) > 0 ? "LIQUIDITY_COLLAPSE_PAIR" as const
+        : (row?.recentLossCount24h ?? 0) >= 2 ? "TWO_LOSSES_24H" as const
+          : (row?.recentStopLossCount6h ?? 0) > 0 ? "STOP_LOSS_6H" as const
+            : (row?.recentSellCount ?? 0) > 0 ? "RECENT_SELL" as const
+              : null;
+    const shouldInspectOwnership = allowPaidOnChain;
+    const [duplicateIdentity, paidRisk] = await Promise.all([
       checkDuplicateIdentityRisk(pair),
-      warrantsPaidRiskCheck(pair, config)
+      shouldInspectOwnership
         ? checkSolanaTrackerRisk(tokenAddress)
         : Promise.resolve({
             solanaTrackerRiskEnabled: solanaTrackerClient.isEnabled(),
@@ -270,19 +359,82 @@ export const buyRiskService = {
             solanaTrackerRugged: null,
             solanaTrackerRiskReasons: [],
             solanaTrackerHolderCount: null,
-            solanaTrackerTopHolderPercent: null
+            solanaTrackerTopHolderPercent: null,
+            ...unknownOwnershipRisk
           })
     ]);
+    const fallbackRisk = shouldInspectOwnership &&
+      (paidRisk.creatorRisk === "UNKNOWN" || paidRisk.connectedWalletRisk === "UNKNOWN" || paidRisk.solanaTrackerTopHolderPercent === null)
+      ? await onChainOwnershipRiskService.inspect(tokenAddress, pair.pairAddress)
+      : null;
+    const combinedRisk = fallbackRisk ? {
+      ...paidRisk,
+      solanaTrackerRiskScore: paidRisk.solanaTrackerRiskScore ?? fallbackRisk.riskScore,
+      solanaTrackerRiskReasons: paidRisk.solanaTrackerRiskReasons.length
+        ? paidRisk.solanaTrackerRiskReasons : fallbackRisk.risks,
+      solanaTrackerTopHolderPercent: paidRisk.solanaTrackerTopHolderPercent ?? fallbackRisk.topHolderPercent,
+      creatorAddress: paidRisk.creatorAddress ?? fallbackRisk.creatorAddress,
+      creatorHoldingPercent: paidRisk.creatorHoldingPercent ?? fallbackRisk.creatorHoldingPercent,
+      creatorRisk: paidRisk.creatorRisk === "UNKNOWN" ? fallbackRisk.creatorRisk : paidRisk.creatorRisk,
+      connectedWalletCount: paidRisk.connectedWalletCount ?? fallbackRisk.connectedWalletCount,
+      connectedWalletPercent: paidRisk.connectedWalletPercent ?? fallbackRisk.connectedWalletPercent,
+      connectedWalletRisk: paidRisk.connectedWalletRisk === "UNKNOWN"
+        ? fallbackRisk.connectedWalletRisk : paidRisk.connectedWalletRisk
+    } : paidRisk;
+    const ownershipValidation = await getOwnershipValidationStatus();
+    const fallbackRaw = fallbackRisk?.raw && typeof fallbackRisk.raw === "object"
+      ? fallbackRisk.raw as Record<string, unknown> : {};
+    const observationalOwnershipRisk = fallbackRisk ? {
+      source: "helius_record_only" as const,
+      topHolderPercent: fallbackRisk.topHolderPercent,
+      creatorAddress: fallbackRisk.creatorAddress,
+      creatorHoldingPercent: fallbackRisk.creatorHoldingPercent,
+      creatorRisk: fallbackRisk.creatorRisk,
+      connectedWalletCount: fallbackRisk.connectedWalletCount,
+      connectedWalletPercent: fallbackRisk.connectedWalletPercent,
+      connectedWalletRisk: fallbackRisk.connectedWalletRisk,
+      top10Percent: typeof fallbackRaw.top10Percent === "number" ? fallbackRaw.top10Percent : null,
+      creatorMethod: String(fallbackRaw.creatorMethod ?? "unavailable"),
+      creatorConfidence: String(fallbackRaw.creatorConfidence ?? "LOW"),
+      commonFunderClusters: Number(fallbackRaw.commonFunderClusters ?? 0),
+      liquiditySupplierAddress: typeof fallbackRaw.liquiditySupplierAddress === "string"
+        ? fallbackRaw.liquiditySupplierAddress : null,
+      liquiditySupplierConfidence: String(fallbackRaw.liquiditySupplierConfidence ?? "UNAVAILABLE"),
+      lpTokenOwnership: fallbackRaw.lpTokenOwnership ?? null,
+      lpLockStatus: typeof fallbackRaw.lpLockStatus === "string" ? fallbackRaw.lpLockStatus : null,
+      lpBurnStatus: typeof fallbackRaw.lpBurnStatus === "string" ? fallbackRaw.lpBurnStatus : null,
+      singleAddressCanRemoveLiquidity: typeof fallbackRaw.singleAddressCanRemoveLiquidity === "boolean"
+        ? fallbackRaw.singleAddressCanRemoveLiquidity : null,
+      poolMigrationAuthority: typeof fallbackRaw.poolMigrationAuthority === "string"
+        ? fallbackRaw.poolMigrationAuthority : null,
+      creatorHoldingChangePercent: typeof fallbackRaw.creatorHoldingChangePercent === "number"
+        ? fallbackRaw.creatorHoldingChangePercent : null,
+      creatorSellingObserved: typeof fallbackRaw.creatorSellingObserved === "boolean"
+        ? fallbackRaw.creatorSellingObserved : null,
+      signalConfidence: String(fallbackRaw.signalConfidence ?? "LOW"),
+      strategyInfluenceAllowed: ownershipValidation.approved,
+      validationSampleSize: ownershipValidation.sampleSize,
+      validationAccuracyPercent: ownershipValidation.accuracyPercent,
+      validationStatus: ownershipValidation.status,
+      missingReasons: Array.isArray(fallbackRaw.missingReasons) ? fallbackRaw.missingReasons.map(String) : [],
+      risks: fallbackRisk.risks
+    } : null;
+    // Preserve the frozen V3/V4 experiment: Helius observations are persisted,
+    // but cannot change current entry decisions until a future strategy opts in.
+    const decisionRisk = fallbackRisk && !ownershipValidation.approved ? paidRisk : combinedRisk;
     return {
       hasOpenPosition: (row?.openTokenCount ?? 0) > 0,
       openPositionCount: row?.openPositionCount ?? 0,
       buysToday: row?.buysToday ?? 0,
-      recentSellCooldownActive: (row?.recentSellCount ?? 0) > 0,
+      recentSellCooldownActive: rebuyBlockReason !== null,
+      rebuyBlockReason,
+      recentLossCount24h: row?.recentLossCount24h ?? 0,
       failedSignalCooldownActive: (row?.failedSignalCount ?? 0) > 0,
       dailyLossUsd: 0,
       portfolioExposureUsd: toNumber(row?.portfolioExposureUsd),
       ...duplicateIdentity,
-      ...solanaTrackerRisk
+      ...decisionRisk,
+      observationalOwnershipRisk
     };
   }
 };

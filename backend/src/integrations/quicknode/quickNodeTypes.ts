@@ -95,6 +95,8 @@ export type ParsedWalletEvent = {
   tokenMint?: string;
   amount?: number;
   solChange?: number;
+  quoteValueUsd?: number;
+  quoteToken?: string;
   parserConfidence: number;
   eventTime?: Date;
   signature: string;

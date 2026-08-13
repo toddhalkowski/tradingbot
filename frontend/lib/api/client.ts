@@ -1,5 +1,7 @@
-import { mockData } from "@shared/mockData";
-import type { ChartPoint, Coin, PortfolioHolding, Trade, WalletCandidate, WalletTrackingStatusPayload } from "@shared/types";
+import type {
+  AiDecision, ChartPoint, Coin, DashboardPayload, Notification, PortfolioHolding,
+  Settings, Trade, Wallet, WalletCandidate, WalletTrackingStatusPayload
+} from "@shared/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -29,6 +31,25 @@ type PortfolioApiPayload = {
     worstTrade: number;
     totalPnlUsd: number;
   };
+  executionFunding?: {
+    availableCashUsd: number;
+    cumulativeDepositsUsd: number;
+    depositCount: number;
+    latestDepositAt: string | null;
+  };
+  cohort?: {
+    selected: "current" | "previous" | "all";
+    strategyConfigVersionId: string | null;
+    strategyVersion: number | null;
+    strategyName: string;
+    activatedAt: string | null;
+    options: Array<{
+      id: "current" | "previous" | "all";
+      label: string;
+      strategyConfigVersionId: string | null;
+      strategyVersion: number | null;
+    }>;
+  };
 };
 
 async function getJson<T>(path: string, fallback: T): Promise<T> {
@@ -42,13 +63,39 @@ async function getJson<T>(path: string, fallback: T): Promise<T> {
 }
 
 export const api = {
-  dashboard: () => getJson("/api/dashboard", mockData.dashboard),
-  wallets: () => getJson("/api/wallets", mockData.wallets),
-  topWallets: () => getJson("/api/wallets/top", mockData.wallets),
+  candidatePool: () => getJson<{
+    generatedAt: string;
+    targets: Record<string, number>;
+    composition: Record<string, number>;
+    lanes: Array<{ lane: string; state: string; count: number }>;
+    sources: Array<{ source: string; discovered: number; uniqueQualified: number; observations: number; unproductiveCycles: number | null; cooldownUntil: string | null }>;
+    funnel: Array<Record<string, unknown>>;
+    exits: Array<{ reason: string; count: number }>;
+    matches: { xDetected?: number; xDexMatched?: number; walletDetected?: number; walletDexMatched?: number };
+    v8: { marketCapBand?: number; liquidityRatioPassed?: number; ageEligible?: number; preferredAge?: number; fourSnapshotReady?: number; dedicatedLane?: number };
+    pumpPortal: Array<Record<string, unknown>>;
+  }>("/api/candidate-pool/dashboard", {
+    generatedAt: new Date(0).toISOString(), targets: {}, composition: {}, lanes: [], sources: [], funnel: [], exits: [], matches: {}, v8: {}, pumpPortal: []
+  }),
+  dashboard: () => getJson<DashboardPayload>("/api/dashboard", {
+    portfolioValue: 0,
+    todaysPnl: 0,
+    walletsTracked: 0,
+    openPositions: 0,
+    aiConfidenceScore: 0,
+    portfolioChart: [],
+    marketStatus: { sentiment: "Unavailable", solPrice: 0, memeCoinVolume: 0, riskMode: "High" },
+    recentAlerts: [],
+    trendingCoins: [],
+    recentAiDecisions: [],
+    recentNotifications: []
+  }),
+  wallets: () => getJson<Wallet[]>("/api/wallets", []),
+  topWallets: () => getJson<Wallet[]>("/api/wallets/top", []),
   walletCandidates: () => getJson("/api/wallets/candidates", [] as WalletCandidate[]),
   walletTrackingStatus: () =>
     getJson<WalletTrackingStatusPayload>("/api/wallet-tracking/status", {
-      rpc: { online: false, message: "QuickNode RPC is not configured." },
+      rpc: { online: false, message: "Solana read RPC is not configured." },
       solanaTracker: { configured: false, enabled: false, online: false, message: "SolanaTracker status is unavailable until the backend is running." },
       websocket: { configured: false, connected: false, activeSubscriptions: 0 },
       currentActiveWalletTarget: 20,
@@ -79,32 +126,32 @@ export const api = {
       lastRankingRunStatus: null,
       lastRankingRunRejectedReasons: [],
       topRejectionReasons: [],
-      recommendedNextAction: "Start the backend and connect QuickNode to view wallet tracking status.",
+      recommendedNextAction: "Start the backend and connect a Solana read provider to view wallet tracking status.",
       nextRankingRunMinutes: 60
     }),
   wallet: (id: string) =>
     getJson(`/api/wallets/${id}`, {
-      wallet: mockData.wallets.find((wallet) => wallet.id === id) ?? mockData.wallets[0],
-      recentBuys: mockData.trades.filter((trade) => trade.walletId === id && trade.type === "BUY"),
-      recentSells: mockData.trades.filter((trade) => trade.walletId === id && trade.type === "SELL"),
-      currentHoldings: mockData.portfolio,
-      performanceChart: mockData.portfolioChart,
-      aiSummary: "Mock summary: wallet profile generated from simulated trading data only.",
-      riskScore: mockData.wallets[0].riskScore,
-      trackingStatus: mockData.wallets[0].status
+      wallet: null as Wallet | null,
+      recentEvents: [],
+      recentTransactions: [],
+      currentHoldings: [],
+      performanceChart: [],
+      aiSummary: null,
+      riskScore: null,
+      trackingStatus: "Unavailable"
     }),
-  coins: () => getJson("/api/coins", mockData.coins),
+  coins: () => getJson<Coin[]>("/api/coins", []),
   coin: (id: string) =>
     getJson(`/api/coins/${id}`, {
-      coin: mockData.coins.find((coin) => coin.id === id) ?? mockData.coins[0],
-      recentBuys: mockData.trades.filter((trade) => trade.coinId === id && trade.type === "BUY"),
-      recentSells: mockData.trades.filter((trade) => trade.coinId === id && trade.type === "SELL"),
-      chart: mockData.coinChart,
-      aiDecision: mockData.aiDecisions.find((decision) => decision.coinId === id),
-      riskWarnings: ["Mock data only", "No live wallet or trading integration is connected"]
+      coin: null as Coin | null,
+      recentBuys: [] as Trade[],
+      recentSells: [] as Trade[],
+      chart: [] as ChartPoint[],
+      aiDecision: null as AiDecision | null,
+      riskWarnings: ["Live token data is unavailable."]
     }),
-  portfolio: () =>
-    getJson<PortfolioApiPayload>("/api/portfolio", {
+  portfolio: (cohort: "current" | "previous" | "all" = "current") =>
+    getJson<PortfolioApiPayload>(`/api/portfolio?cohort=${cohort}`, {
       holdings: [],
       coins: [],
       allocation: [],
@@ -132,9 +179,27 @@ export const api = {
         bestTrade: 0,
         worstTrade: 0,
         totalPnlUsd: 0
+      },
+      executionFunding: {
+        availableCashUsd: 250,
+        cumulativeDepositsUsd: 0,
+        depositCount: 0,
+        latestDepositAt: null
+      },
+      cohort: {
+        selected: cohort,
+        strategyConfigVersionId: null,
+        strategyVersion: cohort === "current" ? 3 : cohort === "previous" ? 2 : null,
+        strategyName: cohort === "current" ? "Current v3" : cohort === "previous" ? "Previous v2" : "All history",
+        activatedAt: null,
+        options: [
+          { id: "current", label: "Current v3", strategyConfigVersionId: null, strategyVersion: 3 },
+          { id: "previous", label: "Previous v2", strategyConfigVersionId: null, strategyVersion: 2 },
+          { id: "all", label: "All history", strategyConfigVersionId: null, strategyVersion: null }
+        ]
       }
     }),
-  notifications: () => getJson("/api/notifications", mockData.notifications),
+  notifications: () => getJson<Notification[]>("/api/notifications", []),
   liveAlerts: () => getJson("/api/live/alerts", [] as Array<{
     id: string;
     alertType: string;
@@ -454,6 +519,39 @@ export const api = {
       manualApprovalRequired: true,
       paperOnly: true
     }),
+  learningHealth: () =>
+    getJson("/api/learning/health", {
+      status: "DEGRADED",
+      healthDimensions: { system: "DEGRADED", data: "LIMITED", model: "AWAITING_REPRODUCIBLE_COHORT", evidence: "INSUFFICIENT_PROMOTION_EVIDENCE" },
+      activeStrategy: { id: "", version: 0, name: "Unavailable", hash: "", learnedOverridesApplied: false },
+      cohort: { completedOutcomes: 0, outcomesSinceLastRun: 0, nextEvaluationAt: 5, lastSuccessfulRunAt: null as string | null },
+      reproducibility: { resultPersisted: false, strategyHash: null as string | null, featureSchemaVersion: null as string | null, datasetHash: null as string | null, rollingModelWalkForward: null as Record<string, unknown> | null },
+      completeness: { total: 0, actualParticipantsAvailable: 0, holderChangeAvailable: 0, volumeAccelerationAvailable: 0 },
+      drift: { status: "INSUFFICIENT_DATA", sampleSize: 0, driftedFeatureCount: 0, features: [] as Array<{ feature: string; standardizedMeanShift: number; drifted: boolean }> },
+      entryChallenger: {
+        status: "COLLECTING", acceptedCompletedTrades: 0, requiredAcceptedTrades: 25,
+        promotionAllowed: false, regimeGatePassed: false,
+        funnel: { evaluated: 0, activeOpportunities: 0, rejected: 0, accepted: 0, purchased: 0, openPositions: 0, completed: 0, successfullyFinalized: 0, pendingFinalization: 0, rejectedByRule: [] as Array<{ rule: string; count: number }> },
+        measuredRegimes: [] as Array<{ regime: string; comparableTrades: number; adequatelySampled: boolean }>
+      },
+      v5Challenger: {
+        status: "SHADOW_TESTING", acceptedCompletedTrades: 0, requiredAcceptedTrades: 25,
+        promotionAllowed: false, replayCoverageComplete: false,
+        funnel: { evaluated: 0, completedOpportunities: 0, accepted: 0, acceptedCompleted: 0, rejected: 0, exitReplaysCompleted: 0 },
+        selectionMetrics: { count: 0, expectancyPercent: 0, netProfitPercent: 0, executionCostPercent: 0, medianReturnPercent: 0, worstDrawdownPercent: 0, winRatePercent: 0 },
+        compositePolicyMetrics: { count: 0, expectancyPercent: 0, netProfitPercent: 0, executionCostPercent: 0, medianReturnPercent: 0, worstDrawdownPercent: 0, winRatePercent: 0 },
+        activePolicyMetrics: { count: 0, expectancyPercent: 0, netProfitPercent: 0, executionCostPercent: 0, medianReturnPercent: 0, worstDrawdownPercent: 0, winRatePercent: 0 },
+        measuredRegimes: [] as Array<{ regime: string; metrics: { count: number; expectancyPercent: number } }>
+      },
+      exits: {
+        strategiesEvaluated: 0, readyForReview: 0,
+        replayIntegrity: null as null | { checkedPositions: number; validPositions: number; mismatchedPositions: number; maximumAllowedErrorPercent: number },
+        prospectiveReplayIntegrity: null as null | { startsAt: string; checkedPositions: number; validPositions: number; mismatchedPositions: number; validPercent: number | null; targetPercent: number; targetMet: boolean },
+        best: null as null | { strategyName: string; comparableTrades: number; meanImprovementPercent: number }
+      },
+      protections: { paperOnly: true, automaticPromotion: false, manualApprovalRequired: true, approvedConfigOnlyActivation: true },
+      actionableIssues: [] as Array<{ code: string; severity: string; message: string }>
+    }),
   learningPerformance: () =>
     getJson("/api/learning/performance", [] as Array<{
       windowName: string;
@@ -524,6 +622,44 @@ export const api = {
       expectedImpact: string | null;
       riskLevel: string;
       status: string;
+      createdAt: string;
+    }>),
+  learningShadowExits: () =>
+    getJson("/api/learning/shadow-exits", [] as Array<{
+      strategyName: string;
+      status: "SHADOW_TESTING" | "READY_FOR_MANUAL_REVIEW";
+      comparableTrades: number;
+      triggeredTrades: number;
+      activeAverageReturnPercent: number;
+      shadowAverageReturnPercent: number;
+      meanImprovementPercent: number;
+      activeWinRate: number;
+      shadowWinRate: number;
+      pairedTStatistic: number;
+      statisticallyBetter: boolean;
+      promotionAllowed: boolean;
+      automaticPromotionEnabled: false;
+    }>),
+  learningEntryRiskModels: () =>
+    getJson("/api/learning/entry-risk-models", [] as Array<{
+      id: string;
+      modelName: string;
+      role: "CHAMPION" | "CHALLENGER";
+      status: string;
+      trainingCount: number;
+      calibrationCount: number;
+      validationCount: number;
+      validationMetrics: {
+        brierScore?: number;
+        logLoss?: number;
+        auc?: number;
+        count?: number;
+      };
+      explanation: {
+        interpretable?: boolean;
+        automaticPromotion?: boolean;
+        globalImportance?: Array<{ feature: string; coefficient: number; direction: string }>;
+      };
       createdAt: string;
     }>),
   learningConfigs: () =>
@@ -609,49 +745,46 @@ export const api = {
   liveStatus: () =>
     getJson("/api/live/status", {
       dexScreener: { websocket: { connected: false, pollingFallbackEnabled: true }, restHealthy: false },
-      neon: { connected: false },
+      database: { connected: false, provider: "postgresql" },
       telegram: { configured: false, enabled: false },
       liveAlertWorker: { enabled: false },
-      quickNodeWalletTracking: {
+      solanaWalletTracking: {
         enabled: false,
         configured: false,
-        currentActiveWalletTarget: 20,
-        maxTrackedWallets: 50,
-        maxActiveWalletSubscriptions: 20,
-        activeTrackedWalletCount: 0,
-        candidateCount: 0,
-        candidateWalletCount: 0,
-        qualifiedCandidateCount: 0,
-        rejectedCandidateCount: 0,
-        pausedWalletCount: 0,
-        blacklistedWalletCount: 0,
-        activeSubscriptionCount: 0,
-        lastRankingRun: null as null | {
-          id: string;
-          startedAt: string;
-          finishedAt: string | null;
-          evaluatedWallets: number;
-          promotedWallets: number;
-          demotedWallets: number;
-          activeWalletCount: number;
-          status: string;
-        },
-        nextRankingRunMinutes: 60,
-        rpc: { online: false, message: "QuickNode RPC is not configured." },
+        provider: "unconfigured",
+        rpc: { online: false, message: "Solana read RPC is not configured." },
         websocket: { configured: false, connected: false, activeSubscriptions: 0 },
-        pollingFallback: { active: false, intervalMs: 15000 }
+        pollingFallback: { active: false, configuredIntervalMs: 15000, intervalMs: 900000 }
       }
     }),
-  aiDecisions: () => getJson("/api/ai-decisions", mockData.aiDecisions),
-  settings: () => getJson("/api/settings", mockData.settings),
+  heliusHealth: () =>
+    getJson("/api/system/helius-health", {
+      configured: false,
+      mode: "OBSERVATIONAL",
+      lastSuccessfulRequestAt: null as string | null,
+      usage: {
+        externalRequests: 0, estimatedCredits: 0, providerReportedCredits: null as number | null,
+        cacheHits: 0, budgetBlocked: 0, providerFailures: 0, errors: 0,
+        openPositionRequests: 0, entryCandidateRequests: 0, qualifiedWalletRequests: 0,
+        generalEnrichmentRequests: 0, methodUsage: {} as Record<string, { requests: number; estimatedCredits: number }>,
+        budgetLimit: 0, estimatedMonthlyCreditsAtCurrentRate: 0, averageLatencyMs: null as number | null,
+        latencyMaxMs: 0, reconciliationStatus: "PROVIDER_REPORTED_USAGE_UNAVAILABLE"
+      },
+      coverage24h: { observations: 0, participantObservations: 0, usableParticipantObservations: 0, ownershipObservations: 0, averageCoveragePercent: null as number | null, truncatedSamples: 0 },
+      walletPolling: { activeWallets: 0, recentSuccessfulPolls: 0, healthyWallets: 0, lastWalletPollAt: null as string | null },
+      validation: { validatedSignals: 0, matches: 0, mismatches: 0, accuracyPercent: null as number | null, targetSampleSize: 50, preferredSampleSize: 100 },
+      predictiveValue: { matchedTrades: 0, averageNetReturnPercent: null as number | null, netProfitUsd: null as number | null, usableParticipantReturnPercent: null as number | null, usableOwnershipReturnPercent: null as number | null }
+    }),
+  aiDecisions: () => getJson<AiDecision[]>("/api/ai-decisions", []),
+  settings: () => getJson<Settings | null>("/api/settings", null),
   market: () =>
     getJson("/api/market", {
-      dataSource: "mock",
+      dataSource: "unavailable",
       tokenProfiles: [],
       boostedTokens: [],
       topBoostedTokens: [],
-      trendingTokens: mockData.coins,
+      trendingTokens: [] as Coin[],
       updatedAt: new Date().toISOString(),
-      warning: "DEX Screener market data unavailable; using mock fallback."
+      warning: "DEX Screener market data is unavailable."
     })
 };

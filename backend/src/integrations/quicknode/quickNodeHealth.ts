@@ -2,13 +2,13 @@ import { env } from "../../config/env.js";
 import { trackedWalletRepository } from "../../db/repositories/trackedWalletRepository.js";
 import { walletCandidateRepository } from "../../db/repositories/walletCandidateRepository.js";
 import { walletRankingRepository } from "../../db/repositories/walletRankingRepository.js";
-import { quickNodeClient } from "./quickNodeClient.js";
-import { quickNodeWebSocketManager } from "./quickNodeWebSocket.js";
+import { solanaReadClient } from "../solanaRead/solanaReadClient.js";
+import { solanaReadWebSocketManager } from "../solanaRead/solanaReadWebSocket.js";
 import { solanaTrackerClient } from "../solanaTracker/solanaTrackerClient.js";
 
-export async function getQuickNodeHealth() {
-  const [rpc, solanaTracker, counts, candidateCounts, lastRun, rejectedReasons, topRejectedReasons] = await Promise.all([
-    quickNodeClient.getHealthStatus(),
+export async function getSolanaReadHealth() {
+  const [rpc, solanaTracker, counts, candidateCounts, lastRun, rejectedReasons, topRejectedReasons, walletFunnel] = await Promise.all([
+    solanaReadClient.getHealthStatus(),
     solanaTrackerClient.getHealthStatus().catch(() => ({
       configured: solanaTrackerClient.isConfigured(),
       enabled: solanaTrackerClient.isEnabled(),
@@ -34,11 +34,16 @@ export async function getQuickNodeHealth() {
     })),
     walletRankingRepository.latestRun().catch(() => undefined),
     walletRankingRepository.recentRejectedReasons().catch(() => []),
-    walletRankingRepository.topRejectedReasons().catch(() => [])
+    walletRankingRepository.topRejectedReasons().catch(() => []),
+    trackedWalletRepository.funnel().catch(() => ({
+      discovered: 0, bootstrapLearning: 0, successfullyPolled: 0,
+      verifiedMemeActivity: 0, completedTokenOutcomes: 0, profitableAfterCosts: 0,
+      shadowQualified: 0, activelyQualified: 0, rejectedByReason: []
+    }))
   ]);
   const recommendedNextAction = (() => {
-    if (!rpc.configured) return "Add QUICKNODE_SOLANA_RPC_URL, then run npm run test:quicknode.";
-    if (!rpc.rpcOnline) return "QuickNode RPC is configured but not responding. Check the RPC URL and QuickNode dashboard.";
+    if (!rpc.configured) return "Configure HELIUS_API_KEY or SOLANA_READ_RPC_URL, then test the Solana read provider.";
+    if (!rpc.rpcOnline) return "The Solana read provider is configured but not responding. Check provider status and credentials.";
     if (counts.activeTrackedWalletCount === 0 && candidateCounts.candidateWalletCount === 0) return "Run npm run wallets:discover-smart to collect candidate wallets.";
     if (counts.activeTrackedWalletCount === 0 && (counts.needsMoreDataWalletCount > 0 || candidateCounts.needsMoreDataCandidateCount > 0)) return "Run wallet rebalance or keep the worker running so 3-5 learning wallets can gather more parsed activity.";
     if (counts.qualifiedActiveWalletCount === 0 && counts.learningActiveWalletCount > 0) return "Learning wallets are active. Let them collect data; buy confirmation remains strict until wallets qualify.";
@@ -46,13 +51,14 @@ export async function getQuickNodeHealth() {
     return "Wallet tracking is healthy. Qualified top wallets are available for smart-wallet confirmation.";
   })();
   return {
+    provider: solanaReadClient.providerName(),
     rpc: {
       ...rpc,
       online: rpc.rpcOnline,
       message: rpc.message
     },
     solanaTracker,
-    websocket: quickNodeWebSocketManager.getStatus(),
+    websocket: solanaReadWebSocketManager.getStatus(),
     currentActiveWalletTarget: env.currentActiveWalletTarget,
     maxTrackedWallets: env.maxTrackedWallets,
     maxActiveWalletSubscriptions: env.maxActiveWalletSubscriptions,
@@ -98,7 +104,12 @@ export async function getQuickNodeHealth() {
       createdAt: row.createdAt.toISOString()
     })),
     topRejectionReasons: topRejectedReasons,
+    walletFunnel,
     recommendedNextAction,
     nextRankingRunMinutes: env.walletRankingIntervalMinutes
   };
 }
+
+// Temporary compatibility export for scripts or deployments still importing
+// the historical name. New runtime code must use getSolanaReadHealth.
+export const getQuickNodeHealth = getSolanaReadHealth;

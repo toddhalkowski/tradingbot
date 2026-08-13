@@ -5,7 +5,7 @@
     "buildCommand": "npm --prefix backend ci && npm --prefix backend run db:generate && npm --prefix backend run build"
   },
   "deploy": {
-    "preDeployCommand": "npm --prefix backend run db:migrate",
+    "preDeployCommand": "if [ \"$PAUSE_TRADING_RUNTIME\" = \"true\" ]; then echo \"Trading runtime paused; database migration skipped.\"; else npm --prefix backend run db:migrate; fi",
     "startCommand": "npm --prefix backend start",
     "healthcheckPath": "/health",
     "restartPolicyType": "ALWAYS",

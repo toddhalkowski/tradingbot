@@ -67,11 +67,14 @@ export const strategyPerformanceMetricRepository = {
     return mapStrategyPerformanceMetric(rows[0]);
   },
 
-  async latest() {
+  async latest(strategyConfigVersionId: string) {
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT DISTINCT ON (window_name) ${selectMetric}
        FROM strategy_performance_metrics
+       WHERE strategy_config_version_id = $1::uuid
        ORDER BY window_name, created_at DESC`
+      ,
+      strategyConfigVersionId
     );
     return rows.map(mapStrategyPerformanceMetric).sort((a, b) => a.windowName.localeCompare(b.windowName));
   }

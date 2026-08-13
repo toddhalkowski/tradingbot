@@ -79,13 +79,15 @@ export const featurePerformanceStatsRepository = {
     return mapRow(rows[0]);
   },
 
-  async list(limit = 100) {
+  async list(limit = 100, strategyConfigVersionId?: string) {
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT ${selectStats}
        FROM feature_performance_stats
+       WHERE ($2::uuid IS NULL OR strategy_config_version_id = $2::uuid)
        ORDER BY contribution_score DESC, trade_count DESC
        LIMIT $1`,
-      Math.min(limit, 500)
+      Math.min(limit, 500),
+      strategyConfigVersionId ?? null
     );
     return rows.map(mapRow);
   }

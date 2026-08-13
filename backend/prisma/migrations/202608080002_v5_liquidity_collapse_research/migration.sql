@@ -1,0 +1,41 @@
+CREATE TABLE IF NOT EXISTS v5_liquidity_collapse_research (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  paper_position_id uuid NOT NULL UNIQUE REFERENCES paper_positions(id) ON DELETE CASCADE,
+  token_address text NOT NULL,
+  token_symbol text,
+  outcome_status text NOT NULL DEFAULT 'OPEN',
+  did_liquidity_collapse boolean,
+  final_return_percent numeric(12,4),
+  entry_liquidity_usd numeric(24,2),
+  peak_liquidity_usd numeric(24,2),
+  exit_liquidity_usd numeric(24,2),
+  minimum_liquidity_usd numeric(24,2),
+  final_liquidity_change_percent numeric(12,4),
+  maximum_single_drop_percent numeric(12,4),
+  maximum_two_minute_drop_percent numeric(12,4),
+  seconds_to_10pct_drop integer,
+  seconds_to_25pct_drop integer,
+  seconds_to_50pct_drop integer,
+  timeline_point_count integer NOT NULL DEFAULT 0,
+  creator_address text,
+  creator_confidence text,
+  top_holder_percent numeric(12,4),
+  top_10_percent numeric(12,4),
+  top_holder_change numeric(12,4),
+  top_10_change numeric(12,4),
+  common_funder_clusters integer,
+  connected_owner_count integer,
+  ownership_signal_confidence text,
+  ownership_missing_reasons jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ownership_observed_at timestamptz,
+  ownership_collection_attempted_at timestamptz,
+  research_version text NOT NULL,
+  strategy_influence_allowed boolean NOT NULL DEFAULT false,
+  finalized_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS v5_liquidity_research_outcome_idx
+  ON v5_liquidity_collapse_research(outcome_status, did_liquidity_collapse);
+

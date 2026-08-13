@@ -74,7 +74,25 @@ const strongEligibility = walletEligibilityService.canBeRanked({
   staleDays: strong.staleDays,
   rugExposureRatio: strong.rugExposureRatio,
   estimatedWinRate: strong.estimatedWinRate,
-  averageTradeValueUsd: strong.averageTradeValueUsd
+  averageTradeValueUsd: strong.averageTradeValueUsd,
+  estimatedRealizedPnl: 500,
+  measuredTokenOutcomes: 12,
+  sampleAdjustedConfidence: 80,
+  verifiedMemeTrades: 24,
+  verifiedMemeTrades7d: 12,
+  memeTradeShare: 0.85,
+  activeDays7d: 5,
+  memeActivityAgeHours: 6,
+  distinctOutcomeTokens: 8,
+  profitFactor: 1.8,
+  topTokenProfitShare: 0.30,
+  topTokenTradeShare: 0.20,
+  medianHoldMinutes: 90,
+  closedWithin24hRate: 0.85,
+  extremePumpEntryRatio: 0.05,
+  lateEntryRatio: 0.10,
+  lateExitRatio: 0.05,
+  providerHealthy: true
 });
 
 const weakEligibility = walletEligibilityService.canBeRanked({
@@ -84,7 +102,11 @@ const weakEligibility = walletEligibilityService.canBeRanked({
   staleDays: weak.staleDays,
   rugExposureRatio: weak.rugExposureRatio,
   estimatedWinRate: weak.estimatedWinRate,
-  averageTradeValueUsd: weak.averageTradeValueUsd
+  averageTradeValueUsd: weak.averageTradeValueUsd,
+  estimatedRealizedPnl: -50,
+  measuredTokenOutcomes: 5,
+  sampleAdjustedConfidence: 60,
+  providerHealthy: false
 });
 
 console.log("Strong wallet:", strong.walletScore, strong.rankingLabel, strongEligibility);

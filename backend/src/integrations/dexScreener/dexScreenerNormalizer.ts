@@ -48,6 +48,7 @@ export function normalizeDexPair(pair: DexScreenerPair): NormalizedDexPair {
     priceChange24h: pair.priceChange?.h24 ?? 0,
     boostAmount: pair.boosts?.active ?? 0,
     pairCreatedAt: pairCreatedAt && !Number.isNaN(pairCreatedAt.getTime()) ? pairCreatedAt : null,
+    observedAtMs: Date.now(),
     rawPayload: pair
   };
 }

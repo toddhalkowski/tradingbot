@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS wallet_day_trader_profiles (
+  wallet_id uuid PRIMARY KEY,
+  verified_meme_trades integer NOT NULL DEFAULT 0,
+  verified_meme_trades_7d integer NOT NULL DEFAULT 0,
+  meme_trade_share numeric(8,4) NOT NULL DEFAULT 0,
+  active_days_7d integer NOT NULL DEFAULT 0,
+  last_meme_event_at timestamptz,
+  completed_outcomes integer NOT NULL DEFAULT 0,
+  distinct_outcome_tokens integer NOT NULL DEFAULT 0,
+  estimated_net_pnl_usd numeric(24,4) NOT NULL DEFAULT 0,
+  profit_factor numeric(12,4),
+  top_token_profit_share numeric(8,4),
+  top_token_trade_share numeric(8,4),
+  median_hold_minutes numeric(12,2),
+  closed_within_24h_rate numeric(8,4),
+  extreme_pump_entry_ratio numeric(8,4),
+  late_entry_ratio numeric(8,4),
+  late_exit_ratio numeric(8,4),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

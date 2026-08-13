@@ -23,6 +23,9 @@ export type PaperTradingConfig = {
   buySlippageBps: number;
   sellSlippageBps: number;
   tradingFeeBps: number;
+  networkFeeUsd: number;
+  routingFeeBps: number;
+  maxExecutionSlippageBps: number;
   maxMarketDataAgeSeconds: number;
   minLiquidityUsd: number;
   monitorIntervalSeconds: number;
@@ -62,7 +65,7 @@ export function getPaperTradingConfig(): PaperTradingConfig {
     autoSellEnabled: env.enablePaperAutoSell,
     telegramEnabled: env.enablePaperTradeTelegram,
     buyStrongWatchEnabled: env.paperBuyStrongWatchEnabled,
-    minBuyScore: Math.max(50, Math.min(90, Math.floor(env.paperMinBuyScore))),
+    minBuyScore: Math.max(60, Math.min(90, Math.floor(env.paperMinBuyScore))),
     requireSmartWalletConfirmation: env.paperRequireSmartWalletConfirmation,
     realTradingEnabled: env.enableRealTrading,
     realAutoBuyEnabled: env.enableRealAutoBuy,
@@ -74,11 +77,19 @@ export function getPaperTradingConfig(): PaperTradingConfig {
     minPositionUsd,
     maxOpenPositions: Math.max(1, Math.floor(positive(env.paperMaxOpenPositions, 5))),
     maxDailyBuys: Number.isFinite(env.paperMaxDailyBuys) ? Math.max(0, Math.floor(env.paperMaxDailyBuys)) : 5,
-    maxDailyLossUsd: positive(env.paperMaxDailyLossUsd, 30),
+    // Zero deliberately disables the paper-only daily loss circuit breaker so
+    // longer research samples can continue collecting trades. Negative/invalid
+    // values retain the safe default.
+    maxDailyLossUsd: Number.isFinite(env.paperMaxDailyLossUsd) && env.paperMaxDailyLossUsd >= 0
+      ? env.paperMaxDailyLossUsd
+      : 30,
     maxTotalExposureUsd: positive(env.paperMaxTotalExposureUsd, 100),
     buySlippageBps: Math.max(0, env.paperBuySlippageBps),
     sellSlippageBps: Math.max(0, env.paperSellSlippageBps),
     tradingFeeBps: Math.max(0, env.paperTradingFeeBps),
+    networkFeeUsd: 0.01,
+    routingFeeBps: 10,
+    maxExecutionSlippageBps: 2_000,
     maxMarketDataAgeSeconds: positive(env.paperMaxMarketDataAgeSeconds, 30),
     minLiquidityUsd: positive(env.paperMinLiquidityUsd, 10_000),
     monitorIntervalSeconds: Math.max(5, Math.floor(positive(env.paperPositionMonitorIntervalSeconds, 15))),

@@ -1,10 +1,28 @@
 import type { RequestHandler } from "express";
 import { paperTradingService } from "../services/paperTrading/paperTradingService.js";
 import { paperTradeNotificationService } from "../services/paperTrading/paperTradeNotificationService.js";
+import { executionQuoteCalibrationService } from "../services/paperTrading/executionQuoteCalibrationService.js";
+import { v5LiquidityCollapseResearchService } from "../services/learning/v5LiquidityCollapseResearchService.js";
 
 export const getPaperTradingStatus: RequestHandler = async (_req, res, next) => {
   try {
     res.json(await paperTradingService.status());
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getExecutionQuoteCalibration: RequestHandler = async (_req, res, next) => {
+  try {
+    res.json(await executionQuoteCalibrationService.summary());
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getV5LiquidityCollapseResearch: RequestHandler = async (_req, res, next) => {
+  try {
+    res.json(await v5LiquidityCollapseResearchService.summary());
   } catch (error) {
     next(error);
   }
@@ -85,6 +103,7 @@ export const closePaperPosition: RequestHandler = async (req, res, next) => {
 export const sendPaperTestNotification: RequestHandler = async (_req, res, next) => {
   try {
     res.json(await paperTradeNotificationService.sendPaperBuyFilled({
+      strategyLane: "V3",
       tokenSymbol: "PAPER",
       tokenName: "Paper Test Token",
       tokenAddress: "PaperTest111111111111111111111111111111111",

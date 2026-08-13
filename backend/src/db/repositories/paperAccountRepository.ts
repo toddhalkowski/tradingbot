@@ -63,9 +63,68 @@ const selectAccount = `
 export const paperAccountRepository = {
   async getActive() {
     const rows = await prisma.$queryRawUnsafe<PaperAccountRecord[]>(
-      `SELECT ${selectAccount} FROM paper_accounts WHERE is_active = true ORDER BY created_at LIMIT 1`
+      `SELECT ${selectAccount} FROM paper_accounts
+       WHERE is_active = true
+       ORDER BY CASE WHEN name = 'Default Paper Account' THEN 0 ELSE 1 END, created_at
+       LIMIT 1`
     );
     return rows[0] ? mapPaperAccount(rows[0]) : null;
+  },
+
+  async getByName(name: string) {
+    const rows = await prisma.$queryRawUnsafe<PaperAccountRecord[]>(
+      `SELECT ${selectAccount} FROM paper_accounts WHERE name = $1 LIMIT 1`,
+      name
+    );
+    return rows[0] ? mapPaperAccount(rows[0]) : null;
+  },
+
+  async getById(id: string) {
+    const rows = await prisma.$queryRawUnsafe<PaperAccountRecord[]>(
+      `SELECT ${selectAccount} FROM paper_accounts WHERE id = $1::uuid LIMIT 1`,
+      id
+    );
+    return rows[0] ? mapPaperAccount(rows[0]) : null;
+  },
+
+  async getOrCreateNamed(name: string, config: {
+    startingBalanceUsd: number;
+    maxOpenPositions: number;
+    maxPositionUsd: number;
+    maxDailyBuys: number;
+    maxDailyLossUsd: number;
+    maxTotalExposureUsd: number;
+  }) {
+    const existing = await this.getByName(name);
+    if (existing) {
+      await prisma.$executeRaw`
+        UPDATE paper_accounts SET
+          max_open_positions=${config.maxOpenPositions},
+          max_position_size_usd=${config.maxPositionUsd},
+          max_daily_buys=${config.maxDailyBuys},
+          max_daily_loss_usd=${config.maxDailyLossUsd},
+          max_total_exposure_usd=${config.maxTotalExposureUsd},updated_at=now()
+        WHERE id=${existing.id}::uuid
+      `;
+      return (await this.getByName(name)) ?? existing;
+    }
+    // Do not interpolate `selectAccount` into a tagged query's RETURNING
+    // clause: Prisma parameterizes it as a string value rather than SQL and
+    // produces a row with none of the expected account fields. Insert first,
+    // then read through the canonical aliased selector.
+    await prisma.$executeRaw`
+      INSERT INTO paper_accounts (
+        name, starting_balance_usd, cash_balance_usd, total_equity_usd, max_open_positions,
+        max_position_size_usd, max_daily_buys, max_daily_loss_usd, max_total_exposure_usd, is_active
+      ) VALUES (
+        ${name}, ${config.startingBalanceUsd}, ${config.startingBalanceUsd}, ${config.startingBalanceUsd},
+        ${config.maxOpenPositions}, ${config.maxPositionUsd}, ${config.maxDailyBuys},
+        ${config.maxDailyLossUsd}, ${config.maxTotalExposureUsd}, false
+      ) ON CONFLICT(name) DO NOTHING
+    `;
+    const created = await this.getByName(name);
+    if (!created) throw new Error(`Unable to create paper account: ${name}`);
+    return created;
   },
 
   async getOrCreateActive(config: {
@@ -109,33 +168,43 @@ export const paperAccountRepository = {
     await prisma.$executeRaw`
       WITH position_totals AS (
         SELECT
-          COALESCE(sum(remaining_token_amount * current_price_usd), 0) AS open_value,
-          COALESCE(sum(unrealized_pnl_usd), 0) AS unrealized_pnl,
+          COALESCE(
+            sum(remaining_token_amount * current_price_usd)
+              FILTER (WHERE status IN ('OPEN', 'PARTIALLY_CLOSED') AND remaining_token_amount > 0),
+            0
+          ) AS open_value,
+          COALESCE(
+            sum(unrealized_pnl_usd)
+              FILTER (WHERE status IN ('OPEN', 'PARTIALLY_CLOSED') AND remaining_token_amount > 0),
+            0
+          ) AS unrealized_pnl,
           COALESCE(sum(realized_pnl_usd), 0) AS position_realized_pnl
         FROM paper_positions
         WHERE paper_account_id = ${accountId}::uuid
-      ),
-      buy_spend AS (
-        SELECT COALESCE(sum(filled_size_usd + COALESCE(simulated_fee_usd, 0)), 0) AS spent
-        FROM paper_orders
-        WHERE paper_account_id = ${accountId}::uuid AND side = 'BUY' AND status = 'FILLED'
-      ),
-      sell_cash AS (
-        SELECT COALESCE(sum(filled_size_usd), 0) AS received
-        FROM paper_orders
-        WHERE paper_account_id = ${accountId}::uuid AND side = 'SELL' AND status = 'FILLED'
+      ), adjustment_totals AS (
+        SELECT COALESCE(sum(amount_usd), 0) AS deposits
+        FROM paper_capital_adjustments
+        WHERE paper_account_id = ${accountId}::uuid
+          AND adjustment_type = 'PAPER_CAPITAL_ADJUSTMENT'
       )
       UPDATE paper_accounts account
       SET open_position_value_usd = position_totals.open_value,
           unrealized_pnl_usd = position_totals.unrealized_pnl,
           realized_pnl_usd = position_totals.position_realized_pnl,
-          cash_balance_usd = account.starting_balance_usd - buy_spend.spent + sell_cash.received,
-          total_equity_usd = account.starting_balance_usd - buy_spend.spent + sell_cash.received + position_totals.open_value,
+          cash_balance_usd = account.starting_balance_usd
+            + adjustment_totals.deposits
+            + position_totals.position_realized_pnl
+            + position_totals.unrealized_pnl
+            - position_totals.open_value,
+          total_equity_usd = account.starting_balance_usd
+            + adjustment_totals.deposits
+            + position_totals.position_realized_pnl
+            + position_totals.unrealized_pnl,
           updated_at = now()
-      FROM position_totals, buy_spend, sell_cash
+      FROM position_totals, adjustment_totals
       WHERE account.id = ${accountId}::uuid
     `;
-    return this.getActive();
+    return this.getById(accountId);
   },
 
   async reset(accountId: string, startingBalanceUsd: number) {
@@ -153,6 +222,6 @@ export const paperAccountRepository = {
         WHERE id = ${accountId}::uuid
       `
     ]);
-    return this.getActive();
+    return this.getById(accountId);
   }
 };

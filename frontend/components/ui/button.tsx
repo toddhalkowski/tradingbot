@@ -12,7 +12,7 @@ export function Button({
       disabled={disabled}
       {...props}
       className={cn(
-        "inline-flex items-center justify-center rounded-xl border border-cyan-300/20 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/20 focus:outline-none focus:ring-2 focus:ring-cyan-300/50 disabled:cursor-not-allowed disabled:opacity-45",
+        "hud-corners inline-flex items-center justify-center border border-cyan-300/20 bg-cyan-400/[0.08] px-4 py-2 text-sm font-semibold text-cyan-100 shadow-[inset_0_1px_rgba(255,255,255,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/45 hover:bg-cyan-300/[0.14] hover:shadow-[0_0_28px_rgba(34,211,238,0.12)] focus:outline-none focus:ring-2 focus:ring-cyan-300/40 disabled:cursor-not-allowed disabled:opacity-45",
         className
       )}
     >

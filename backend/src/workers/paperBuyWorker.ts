@@ -2,6 +2,7 @@ import { getPaperTradingConfig } from "../config/paperTradingConfig.js";
 import { paperTradingService } from "../services/paperTrading/paperTradingService.js";
 import { assertPaperTradingOnly } from "../services/paperTrading/paperTradingGuard.js";
 import { logger } from "../utils/logger.js";
+import { runtimeSafetyService } from "../services/runtimeSafetyService.js";
 
 let interval: NodeJS.Timeout | null = null;
 let running = false;
@@ -19,8 +20,13 @@ export function startPaperBuyWorker(intervalSeconds = 10) {
     if (running) return;
     running = true;
     try {
+      await runtimeSafetyService.heartbeat("paper-buy", "RUNNING");
       await paperTradingService.processPendingBuySignals(25);
+      await runtimeSafetyService.heartbeat("paper-buy", "OK");
     } catch (error) {
+      await runtimeSafetyService.heartbeat("paper-buy", "ERROR", {
+        error: error instanceof Error ? error.message : "Unknown error"
+      }).catch(() => undefined);
       logger.warn("[PAPER_BUY_REJECTED]", { error: error instanceof Error ? error.message : "Unknown paper buy worker error" });
     } finally {
       running = false;

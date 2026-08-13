@@ -4,15 +4,34 @@ import { walletTransactionRepository, mapWalletTransaction } from "../db/reposit
 import { walletEventRepository, mapWalletEvent } from "../db/repositories/walletEventRepository.js";
 import { walletTrackingMetricRepository } from "../db/repositories/walletTrackingMetricRepository.js";
 import { walletTrackingErrorRepository } from "../db/repositories/walletTrackingErrorRepository.js";
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
-import type { ParsedWalletEvent } from "../integrations/quicknode/quickNodeTypes.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
+import type { ParsedWalletEvent } from "../integrations/solanaRead/solanaReadTypes.js";
 import { tokenEnrichmentService } from "./tokenEnrichmentService.js";
 import { walletEventParser } from "./walletEventParser.js";
 import { walletSnapshotService } from "./walletSnapshotService.js";
 import { walletTelegramAlertService } from "./walletTelegramAlertService.js";
 import { walletCandidateService } from "./walletCandidateService.js";
 import { walletEligibilityService } from "./walletEligibilityService.js";
+import { runtimeSafetyService } from "./runtimeSafetyService.js";
 import { walletEventDedupe } from "../integrations/quicknode/quickNodeSubscriptions.js";
+import { walletEdgeExperimentService } from "./walletEdgeExperimentService.js";
+import { candidatePoolService } from "./candidatePoolService.js";
+import { tokenRepository } from "../db/repositories/tokenRepository.js";
+import { pairRepository } from "../db/repositories/pairRepository.js";
+
+const duplicateEventCounts = new Map<string, { count: number; firstAt: number; lastAt: number }>();
+function recordDuplicate(wallet: string) {
+  const now = Date.now();
+  const current = duplicateEventCounts.get(wallet) ?? { count: 0, firstAt: now, lastAt: now };
+  current.count += 1;
+  current.lastAt = now;
+  duplicateEventCounts.set(wallet, current);
+  if (current.count < 100 && now - current.firstAt < 5 * 60_000) return;
+  logger.info("[WALLET_DUPLICATES_AGGREGATED]", {
+    wallet, duplicateCount: current.count, windowSeconds: Math.round((now - current.firstAt) / 1000)
+  });
+  duplicateEventCounts.delete(wallet);
+}
 import { isValidSolanaAddress, normalizeSolanaAddress } from "../utils/solanaAddress.js";
 import { logger } from "../utils/logger.js";
 
@@ -23,7 +42,7 @@ async function enrichEvent(event: ParsedWalletEvent) {
 
 export const walletTrackingService = {
   isConfigured() {
-    return quickNodeClient.isConfigured();
+    return solanaReadClient.isConfigured();
   },
 
   async listWallets() {
@@ -59,7 +78,7 @@ export const walletTrackingService = {
         lastUpdatedAt: row.lastUpdatedAt.toISOString()
       })),
       trackingStatus: wallet.trackingStatus,
-      aiSummary: "QuickNode wallet tracking uses public Solana data only. No private keys, signing, or trade execution is enabled.",
+      aiSummary: "The Solana read provider uses public on-chain data only. No private keys, signing, or trade execution is enabled.",
       riskScore: wallet.riskScore ?? 0
     };
   },
@@ -78,7 +97,7 @@ export const walletTrackingService = {
     });
     await walletCandidateService.add({ address, source: "manual" }).catch(() => undefined);
 
-    if (quickNodeClient.isConfigured() && walletEligibilityService.canBeLiveTracked(wallet.trackingStatus, wallet.isBlacklisted)) {
+    if (solanaReadClient.isConfigured() && walletEligibilityService.canBeLiveTracked(wallet.trackingStatus, wallet.isBlacklisted)) {
       await walletSnapshotService.refresh(wallet.id, wallet.address);
       if (input.backfill !== false && env.enableWalletBackfill) {
         void import("./walletBackfillService.js").then((module) => module.walletBackfillService.backfillWallet(wallet.id, { limit: env.quickNodeBackfillLimit }));
@@ -105,26 +124,39 @@ export const walletTrackingService = {
     return walletSnapshotService.refresh(wallet.id, wallet.address);
   },
 
-  async processSignature(walletId: string, signature: string, options: { evaluateBuyOpportunity?: boolean } = {}) {
+  async processSignature(walletId: string, signature: string, options: {
+    evaluateBuyOpportunity?: boolean;
+    advanceCursor?: boolean;
+  } = {}) {
     const wallet = await trackedWalletRepository.find(walletId);
     if (!wallet) throw new Error("Wallet not found.");
     const shouldSendWalletAlert = walletEligibilityService.canBeLiveTracked(wallet.trackingStatus, wallet.isBlacklisted);
 
     const dedupeMs = env.walletEventDedupeMinutes * 60_000;
     if (walletEventDedupe.has(`${wallet.address}:${signature}`) || await walletTransactionRepository.exists(signature)) {
-      logger.info("[WALLET_EVENT_SKIPPED_DUPLICATE]", { wallet: wallet.address, signature });
+      recordDuplicate(wallet.address);
       return undefined;
     }
     walletEventDedupe.add(`${wallet.address}:${signature}`, dedupeMs);
 
     const pipelineStartedAt = Date.now();
     const fetchStartedAt = Date.now();
-    const transaction = await quickNodeClient.getTransaction(signature);
-    const quicknodeFetchMs = Date.now() - fetchStartedAt;
-    if (!transaction) throw new Error(`QuickNode returned no transaction for ${signature}.`);
-    if (transaction.meta?.err) throw new Error(`Verified transaction ${signature} failed on-chain.`);
+    const transaction = await solanaReadClient.getTransaction(signature, { priority: "QUALIFIED_WALLET" });
+    const rpcFetchMs = Date.now() - fetchStartedAt;
+    if (!transaction) throw new Error(`Solana read provider returned no transaction for ${signature}.`);
+    if (transaction.meta?.err) {
+      logger.info("[WALLET_TRANSACTION_SKIPPED_FAILED_ONCHAIN]", { wallet: wallet.address, signature });
+      return undefined;
+    }
 
-    const { event, parseMs } = walletEventParser.measureParse(wallet.address, signature, transaction);
+    let parsed: ReturnType<typeof walletEventParser.measureParse>;
+    try {
+      parsed = walletEventParser.measureParse(wallet.address, signature, transaction);
+    } catch (error) {
+      await runtimeSafetyService.providerProcessingFailure(solanaReadClient.providerName(), error).catch(() => undefined);
+      throw error;
+    }
+    const { event, parseMs } = parsed;
 
     const enrichmentStartedAt = Date.now();
     const market = await enrichEvent(event);
@@ -160,9 +192,9 @@ export const walletTrackingService = {
       tokenName: market?.tokenName ?? null,
       amount: event.amount,
       priceUsd: market?.priceUsd ?? null,
-      valueUsd: market?.priceUsd && event.amount ? market.priceUsd * event.amount : null,
+      valueUsd: event.quoteValueUsd ?? (market?.priceUsd && event.amount ? market.priceUsd * event.amount : null),
       solChange: event.solChange,
-      quoteToken: market?.quoteTokenSymbol ?? null,
+      quoteToken: event.quoteToken ?? market?.quoteTokenSymbol ?? null,
       parserConfidence: event.parserConfidence,
       dexScreenerUrl: market?.dexScreenerUrl ?? null,
       pairAddress: market?.pairAddress ?? null,
@@ -171,6 +203,42 @@ export const walletTrackingService = {
       volume24h: market?.volume24h ?? null,
       eventTime: event.eventTime
     });
+    if (event.eventType === "BUY" && event.tokenMint) {
+      await walletEdgeExperimentService.register({
+        walletEventId: savedEvent.id,
+        walletId: wallet.id,
+        walletAddress: wallet.address,
+        walletState: wallet.trackingStatus,
+        tokenAddress: event.tokenMint,
+        pairAddress: market?.pairAddress ?? null,
+        signalAt: event.eventTime ?? new Date(),
+        detectedAt: new Date(),
+        parserConfidence: event.parserConfidence,
+        priceUsd: market?.priceUsd ?? null,
+        liquidityUsd: market?.liquidityUsd ?? null,
+        marketCapUsd: market?.marketCap ?? market?.fdv ?? null
+      }).catch((error) => logger.warn("[WALLET_EDGE_REGISTER_FAILED]", {
+        wallet: wallet.address, signature, error: error instanceof Error ? error.message : String(error)
+      }));
+      // Verified wallet buys are a capped discovery source, never an entry
+      // authorization. Normal market and strategy gates still decide whether
+      // any version may paper-trade the token.
+      if (market && (market.marketCap ?? market.fdv ?? 0) >= env.minMarketCapUsd &&
+        (market.liquidityUsd ?? 0) >= env.minLiquidityUsd) {
+        await (async () => {
+          const token = await tokenRepository.upsertToken(market);
+          await pairRepository.upsertPair(market, token.id);
+          await candidatePoolService.admit({
+            tokenAddress: event.tokenMint!, lane: "WALLET_MINT_SHADOW",
+            source: `wallet:${wallet.trackingStatus}`,
+            metadata: { walletId: wallet.id, parserConfidence: event.parserConfidence, strategyInfluence: false }
+          });
+        })().catch((error) => logger.warn("[WALLET_SHADOW_DISCOVERY_FAILED]", {
+          wallet: wallet.address, tokenAddress: event.tokenMint,
+          error: error instanceof Error ? error.message : String(error)
+        }));
+      }
+    }
     if (
       options.evaluateBuyOpportunity === true &&
       env.enableBuyStrategy &&
@@ -189,14 +257,14 @@ export const walletTrackingService = {
         });
       });
     }
-    await trackedWalletRepository.markProcessed(wallet.id, signature);
+    if (options.advanceCursor !== false) await trackedWalletRepository.markProcessed(wallet.id, signature);
     const dbSaveMs = Date.now() - dbStartedAt;
     const totalPipelineMs = Date.now() - pipelineStartedAt;
 
     await walletTrackingMetricRepository.create({
       walletId: wallet.id,
       eventSignature: signature,
-      quicknodeFetchMs,
+      rpcFetchMs,
       parseMs,
       dexEnrichmentMs,
       telegramMs,
@@ -207,7 +275,7 @@ export const walletTrackingService = {
     logger.info("[WALLET_TRACKING_LATENCY]", {
       wallet: wallet.address,
       signature,
-      quicknodeFetchMs,
+      rpcFetchMs,
       parseMs,
       dexEnrichmentMs,
       telegramMs,
@@ -218,10 +286,15 @@ export const walletTrackingService = {
     return mapWalletEvent(savedEvent);
   },
 
-  async safeProcessSignature(walletId: string, signature: string, options: { evaluateBuyOpportunity?: boolean } = {}) {
+  async safeProcessSignature(walletId: string, signature: string, options: {
+    evaluateBuyOpportunity?: boolean;
+    advanceCursor?: boolean;
+    onError?: (error: unknown) => void;
+  } = {}) {
     try {
       return await this.processSignature(walletId, signature, options);
     } catch (error) {
+      options.onError?.(error);
       const wallet = await trackedWalletRepository.find(walletId).catch(() => undefined);
       await walletTrackingErrorRepository.create({
         walletId,

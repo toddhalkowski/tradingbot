@@ -41,6 +41,11 @@ function mapRun(row: BuyStrategyRunRow) {
 
 export const buyStrategyRunRepository = {
   async create() {
+    await prisma.$executeRaw`
+      UPDATE buy_strategy_runs
+      SET status = 'abandoned', finished_at = now()
+      WHERE status = 'running' AND started_at < now() - interval '10 minutes'
+    `;
     const rows = await prisma.$queryRaw<BuyStrategyRunRow[]>`
       INSERT INTO buy_strategy_runs (status)
       VALUES ('running')

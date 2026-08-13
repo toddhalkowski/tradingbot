@@ -4,6 +4,7 @@ import { GlassCard } from "@/components/ui/glass-card";
 import { RiskBadge, StatusBadge } from "@/components/ui/status-badge";
 import { formatCurrency, formatPercent } from "@/lib/utils/format";
 import type { EnrichedPosition } from "./portfolio-types";
+import { SystemAwareEmpty } from "@/components/system/system-aware-empty";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -38,6 +39,13 @@ export function ActivePositionsTable({ positions }: { positions: EnrichedPositio
               </tr>
             </thead>
             <tbody className="divide-y divide-cyan-300/10">
+              {positions.length === 0 ? (
+                <tr>
+                  <td colSpan={13}>
+                    <SystemAwareEmpty kind="positions" />
+                  </td>
+                </tr>
+              ) : null}
               {positions.map((position) => {
                 const coin = position.coin;
                 return (

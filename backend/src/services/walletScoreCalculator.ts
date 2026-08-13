@@ -36,7 +36,12 @@ function positiveScore(value: number, divisor: number, max: number) {
 
 export const walletScoreCalculator = {
   calculate(input: WalletScoreInput) {
-    const winRate = input.memeTradeCount > 0 ? (input.profitableTradeCount / input.memeTradeCount) * 100 : 0;
+    // A neutral Beta prior prevents one or two apparent wins from producing an
+    // elite reputation before the wallet has a meaningful measured history.
+    const measuredOutcomes = input.profitableTradeCount + input.losingTradeCount;
+    const bayesianWins = input.profitableTradeCount + 2;
+    const bayesianTrials = measuredOutcomes + 4;
+    const winRate = bayesianTrials > 0 ? (bayesianWins / bayesianTrials) * 100 : 50;
     const averageRoi = input.wallet.estimatedAverageRoi ? Number(input.wallet.estimatedAverageRoi.toString()) : Number(input.wallet.averageRoi?.toString() ?? 0);
     const realizedPnl = Number(input.wallet.estimatedRealizedPnl?.toString() ?? input.wallet.realizedPnl?.toString() ?? 0);
     const unrealizedPnl = Number(input.wallet.estimatedUnrealizedPnl?.toString() ?? input.wallet.unrealizedPnl?.toString() ?? 0);
@@ -86,6 +91,9 @@ export const walletScoreCalculator = {
       losingTradeCount: input.losingTradeCount,
       estimatedAverageRoi: averageRoi,
       estimatedWinRate: winRate,
+      sampleAdjustedConfidence: Math.round(clamp(
+        (Math.min(measuredOutcomes, 30) / 30) * 70 + (parserConfidence / 100) * 30
+      )),
       averageTradeValueUsd: input.averageTradeValueUsd,
       rugExposureRatio,
       staleDays,

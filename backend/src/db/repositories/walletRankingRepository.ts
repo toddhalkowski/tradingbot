@@ -111,14 +111,7 @@ export const walletRankingRepository = {
 
   async topRejectedReasons(limit = 5) {
     return prisma.$queryRaw<Array<{ reason: string; count: number }>>`
-      SELECT reason, COUNT(*)::int AS count
-      FROM wallet_ranking_snapshots
-      WHERE rank IS NULL
-        AND reason IS NOT NULL
-        AND reason <> 'Ranking refreshed.'
-        AND ranking_label <> 'NEEDS_MORE_DATA'
-        AND tracking_status <> 'LEARNING_ACTIVE'
-        AND lower(reason) NOT LIKE 'needs more%'
+      SELECT reason,SUM(rejection_count)::int AS count FROM wallet_rejection_summaries
       GROUP BY reason
       ORDER BY count DESC, reason ASC
       LIMIT ${limit}
@@ -134,9 +127,24 @@ export const walletRankingRepository = {
     trackingStatus: string;
     reason?: string | null;
   }) {
+    const routineRejection = input.rank === null && input.reason && /no verified meme|parser confidence|win rate|provider polling|globally unavailable|needs more/i.test(input.reason);
+    if (routineRejection) {
+      await prisma.$executeRaw`
+        INSERT INTO wallet_rejection_summaries(reason,window_started_at,window_ended_at,rejection_count,unique_wallet_count,sample_wallet_addresses)
+        VALUES (${input.reason},date_trunc('hour',now()),date_trunc('hour',now())+interval '1 hour',1,1,ARRAY[${input.address}]::text[])
+        ON CONFLICT(reason,window_started_at) DO UPDATE SET rejection_count=wallet_rejection_summaries.rejection_count+1,
+          unique_wallet_count=CASE WHEN ${input.address}=ANY(wallet_rejection_summaries.sample_wallet_addresses)
+            THEN wallet_rejection_summaries.unique_wallet_count ELSE wallet_rejection_summaries.unique_wallet_count+1 END,
+          sample_wallet_addresses=(SELECT ARRAY(SELECT DISTINCT value FROM unnest(wallet_rejection_summaries.sample_wallet_addresses||ARRAY[${input.address}]::text[]) value LIMIT 10))
+      `;
+    }
     await prisma.$executeRaw`
       INSERT INTO wallet_ranking_snapshots (wallet_id, address, rank, wallet_score, ranking_label, tracking_status, reason)
-      VALUES (${input.walletId ?? null}::uuid, ${input.address}, ${input.rank ?? null}, ${input.walletScore}, ${input.rankingLabel}, ${input.trackingStatus}, ${input.reason ?? null})
+      SELECT ${input.walletId ?? null}::uuid, ${input.address}, ${input.rank ?? null}, ${input.walletScore}, ${input.rankingLabel}, ${input.trackingStatus}, ${input.reason ?? null}
+      WHERE ${!routineRejection} OR NOT EXISTS (
+        SELECT 1 FROM wallet_ranking_snapshots WHERE address=${input.address} AND reason=${input.reason ?? null}
+          AND created_at >= now()-interval '6 hours'
+      )
     `;
   }
 };

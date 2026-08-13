@@ -34,12 +34,14 @@ export type NormalizedDexPair = {
   priceChange24h: number;
   boostAmount: number;
   pairCreatedAt: Date | null;
+  observedAtMs?: number;
   rawPayload: unknown;
 };
 
 export type DexDiscoveryEvent = {
   chainId: string;
   tokenAddress: string;
-  source: "boosted_latest" | "boosted_top" | "profile_latest" | "community_takeover" | "search";
+  source: string;
+  sources: string[];
   receivedAt: number;
 };

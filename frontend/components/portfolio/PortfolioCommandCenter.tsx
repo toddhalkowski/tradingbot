@@ -6,26 +6,28 @@ import { PortfolioEquityCurve } from "./PortfolioEquityCurve";
 import { PortfolioHeader } from "./PortfolioHeader";
 import { PortfolioMetricGrid } from "./PortfolioMetricGrid";
 import { PositionPerformanceMatrix } from "./PositionPerformanceMatrix";
-import { ProfitLossAnalytics } from "./ProfitLossAnalytics";
 import { RiskExposurePanel } from "./RiskExposurePanel";
 import { SignalScoreHistory } from "./SignalScoreHistory";
 import { TradeTimeline } from "./TradeTimeline";
+import { SystemPulseStrip } from "./SystemPulseStrip";
+import { AIDecisionTicker, type DecisionTickerItem } from "./AIDecisionTicker";
 import { buildPortfolioModel, type PortfolioData } from "./portfolio-types";
 import type { Coin } from "@shared/types";
 
-export function PortfolioCommandCenter({ data, marketCoins }: { data: PortfolioData; marketCoins: Coin[] }) {
+export function PortfolioCommandCenter({ data, marketCoins, decisions }: { data: PortfolioData; marketCoins: Coin[]; decisions: DecisionTickerItem[] }) {
   const model = buildPortfolioModel(data);
 
   return (
     <div className="space-y-6">
       <PortfolioHeader model={model} />
-      <PortfolioMetricGrid model={model} />
+      <AIDecisionTicker items={decisions} />
+      <PortfolioMetricGrid model={model} marketCoins={marketCoins} />
 
       {model.mode === "NOT_CONNECTED" ? (
         <section className="rounded-3xl border border-amber-300/20 bg-amber-500/10 p-8 text-center">
           <p className="text-xl font-semibold text-white">Portfolio backend is temporarily unavailable.</p>
           <p className="mt-2 text-sm text-amber-100/80">
-            This is a connection state, not a paper-trade result. The page is showing the configured paper starting balance until Neon/backend data is reachable again.
+            This is a connection state, not a paper-trade result. The page is showing the configured paper starting balance until the Railway backend and PostgreSQL database are reachable again.
           </p>
         </section>
       ) : null}
@@ -37,15 +39,17 @@ export function PortfolioCommandCenter({ data, marketCoins }: { data: PortfolioD
         </section>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[1.55fr_0.9fr]">
-        <PortfolioEquityCurve data={data.performanceChart} />
-        <div className="space-y-6">
-          <ProfitLossAnalytics model={model} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <PortfolioEquityCurve data={data.performanceChart} trades={data.trades} coins={data.coins} />
+        <div className="space-y-4">
+          <TradeTimeline trades={data.trades} coins={data.coins} />
           <RiskExposurePanel positions={model.positions} />
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+      <SystemPulseStrip model={model} coins={marketCoins} />
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
         <PortfolioAllocationRing positions={model.positions} />
         <SignalScoreHistory positions={model.positions} />
       </div>
@@ -53,7 +57,6 @@ export function PortfolioCommandCenter({ data, marketCoins }: { data: PortfolioD
       <PositionPerformanceMatrix positions={model.positions} />
       <ActivePositionsTable positions={model.positions} />
       <MarketPulsePanel coins={marketCoins} />
-      <TradeTimeline trades={data.trades} coins={data.coins} />
       <AIPortfolioReadout model={model} />
     </div>
   );

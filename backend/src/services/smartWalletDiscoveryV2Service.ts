@@ -3,14 +3,15 @@ import { trackedWalletRepository } from "../db/repositories/trackedWalletReposit
 import { mapWalletCandidate, walletCandidateRepository } from "../db/repositories/walletCandidateRepository.js";
 import { dexScreenerClient } from "../integrations/dexScreener/dexScreenerClient.js";
 import type { NormalizedDexPair } from "../integrations/dexScreener/dexScreenerTypes.js";
-import { quickNodeClient } from "../integrations/quicknode/quickNodeClient.js";
-import type { QuickNodeTokenBalance, QuickNodeTransaction } from "../integrations/quicknode/quickNodeTypes.js";
+import { solanaReadClient } from "../integrations/solanaRead/solanaReadClient.js";
+import type { SolanaReadTokenBalance, SolanaReadTransaction } from "../integrations/solanaRead/solanaReadTypes.js";
 import { solanaTrackerClient } from "../integrations/solanaTracker/solanaTrackerClient.js";
 import type { SolanaTrackerWalletCandidate } from "../integrations/solanaTracker/solanaTrackerTypes.js";
 import { isValidSolanaAddress, shortSolanaAddress } from "../utils/solanaAddress.js";
 import { logger } from "../utils/logger.js";
 import { walletTrackingService } from "./walletTrackingService.js";
 import { walletRebalanceService } from "./walletRebalanceService.js";
+import { prisma } from "../db/client.js";
 
 const KNOWN_NON_TRADER_ADDRESSES = new Set([
   "11111111111111111111111111111111",
@@ -36,7 +37,7 @@ type CandidateStats = {
   solanaTrackerScoreHint: number;
 };
 
-function amount(balance: QuickNodeTokenBalance) {
+function amount(balance: SolanaReadTokenBalance) {
   const parsed = balance.uiTokenAmount?.uiAmount;
   if (parsed !== null && parsed !== undefined) return parsed;
   const raw = Number(balance.uiTokenAmount?.amount ?? 0);
@@ -48,7 +49,7 @@ function keyToString(key: string | { pubkey?: string }) {
   return typeof key === "string" ? key : key.pubkey ?? "";
 }
 
-function signerSet(transaction: QuickNodeTransaction) {
+function signerSet(transaction: SolanaReadTransaction) {
   const signers = new Set<string>();
   for (const key of transaction.transaction?.message?.accountKeys ?? []) {
     if (typeof key === "object" && key.signer && key.pubkey) signers.add(key.pubkey);
@@ -56,7 +57,7 @@ function signerSet(transaction: QuickNodeTransaction) {
   return signers;
 }
 
-function solChangeForOwner(transaction: QuickNodeTransaction, owner: string) {
+function solChangeForOwner(transaction: SolanaReadTransaction, owner: string) {
   const accountKeys = transaction.transaction?.message?.accountKeys ?? [];
   const index = accountKeys.findIndex((key) => keyToString(key) === owner);
   if (index < 0) return 0;
@@ -65,7 +66,7 @@ function solChangeForOwner(transaction: QuickNodeTransaction, owner: string) {
   return (post - pre) / 1_000_000_000;
 }
 
-function balanceMap(balances: QuickNodeTokenBalance[] = [], tokenMint: string) {
+function balanceMap(balances: SolanaReadTokenBalance[] = [], tokenMint: string) {
   const byOwner = new Map<string, number>();
   for (const balance of balances) {
     if (balance.mint !== tokenMint || !balance.owner) continue;
@@ -79,7 +80,13 @@ function pairAgeMinutes(pair: NormalizedDexPair) {
   return Math.max(0, Math.floor((Date.now() - pair.pairCreatedAt.getTime()) / 60_000));
 }
 
-function transactionEntryMinutes(pair: NormalizedDexPair, transaction: QuickNodeTransaction) {
+function walletDiscoveryPairPriority(pair: NormalizedDexPair) {
+  const age = pairAgeMinutes(pair) ?? Number.POSITIVE_INFINITY;
+  const recentlyLaunched = age <= 6 * 60 ? 1 : 0;
+  return recentlyLaunched * 1_000 + scorePair(pair);
+}
+
+function transactionEntryMinutes(pair: NormalizedDexPair, transaction: SolanaReadTransaction) {
   if (!pair.pairCreatedAt || !transaction.blockTime) return null;
   return Math.max(0, Math.floor(((transaction.blockTime * 1000) - pair.pairCreatedAt.getTime()) / 60_000));
 }
@@ -109,7 +116,7 @@ function scorePair(pair: NormalizedDexPair) {
   return liquidityScore + volumeScore + txnScore + buyPressureScore + earlyScore + metadataScore;
 }
 
-function extractProbableBuyers(pair: NormalizedDexPair, transaction: QuickNodeTransaction) {
+function extractProbableBuyers(pair: NormalizedDexPair, transaction: SolanaReadTransaction) {
   const buyers: Array<{ address: string; tokenDelta: number; solChange: number; isSigner: boolean; entryMinutes: number | null }> = [];
   if (transaction.meta?.err) return buyers;
 
@@ -220,17 +227,31 @@ export const smartWalletDiscoveryV2Service = {
     if (!env.enableSmartWalletDiscoveryV2) {
       return { version: "v2", discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "Smart wallet discovery v2 is disabled." };
     }
-    if (!quickNodeClient.isConfigured()) {
-      return { version: "v2", discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "QuickNode RPC is not configured." };
+    if (!solanaReadClient.isConfigured()) {
+      return { version: "v2", discoveredCandidates: [], evaluatedCandidates: [], rebalance: null, skippedReason: "Solana read RPC is not configured." };
     }
 
-    const events = await dexScreenerClient.discoverSolanaEvents();
+    const [dexEvents, successfulLaunches] = await Promise.all([
+      dexScreenerClient.discoverSolanaEvents(),
+      prisma.$queryRaw<Array<{tokenAddress:string}>>`
+        SELECT DISTINCT o.token_address AS "tokenAddress" FROM trade_outcomes o
+        JOIN paper_positions p ON p.id=o.paper_position_id
+        WHERE p.entry_ts >= now()-interval '48 hours'
+          AND (o.final_return_percent > 0 OR o.max_gain_percent >= 25)
+        ORDER BY o.token_address LIMIT 20
+      `.catch(()=>[])
+    ]);
+    const events = [
+      ...successfulLaunches.map((row)=>({chainId:env.alertChainId,tokenAddress:row.tokenAddress,source:"recent_successful_launch",sources:["recent_successful_launch"],receivedAt:Date.now()})),
+      ...dexEvents
+    ].filter((event,index,rows)=>rows.findIndex((row)=>row.tokenAddress.toLowerCase()===event.tokenAddress.toLowerCase())===index);
     const pairs = (await dexScreenerClient.enrichTokenBatch(
       env.alertChainId,
       events.map((event) => event.tokenAddress)
     ))
       .filter(passesV2PairFilter)
-      .sort((a, b) => scorePair(b) - scorePair(a))
+      .filter((pair) => (pairAgeMinutes(pair) ?? Number.POSITIVE_INFINITY) <= 24 * 60)
+      .sort((a, b) => walletDiscoveryPairPriority(b) - walletDiscoveryPairPriority(a))
       .slice(0, env.walletDiscoveryV2MaxPairs);
 
     const candidates = new Map<string, CandidateStats>();
@@ -273,7 +294,7 @@ export const smartWalletDiscoveryV2Service = {
         }
       }
 
-      const signatures = await quickNodeClient.getSignaturesForAddress(pair.tokenAddress, {
+      const signatures = await solanaReadClient.getSignaturesForAddress(pair.tokenAddress, {
         limit: env.walletDiscoveryV2SignaturesPerPair
       }).catch((error) => {
         logger.warn("[SMART_WALLET_V2_SIGNATURE_FETCH_FAILED]", { token: pair.tokenAddress, error: error instanceof Error ? error.message : "Unknown error" });
@@ -283,7 +304,7 @@ export const smartWalletDiscoveryV2Service = {
       signaturesScanned += signatures.length;
       for (const signatureInfo of signatures) {
         if (transactionFetches >= env.walletDiscoveryV2MaxTransactionsPerRun) break;
-        const transaction = await quickNodeClient.getTransaction(signatureInfo.signature).catch((error) => {
+        const transaction = await solanaReadClient.getTransaction(signatureInfo.signature).catch((error) => {
           logger.warn("[SMART_WALLET_V2_TRANSACTION_FETCH_FAILED]", { signature: signatureInfo.signature, error: error instanceof Error ? error.message : "Unknown error" });
           return null;
         });
@@ -355,7 +376,7 @@ export const smartWalletDiscoveryV2Service = {
 
       const sourceSignatures = candidate.signatures.size > 0
         ? Array.from(candidate.signatures).slice(0, Math.min(10, env.candidateEvaluationSignatureLimit))
-        : (await quickNodeClient.getSignaturesForAddress(candidate.address, { limit: Math.min(10, env.candidateEvaluationSignatureLimit) }).catch(() => []))
+        : (await solanaReadClient.getSignaturesForAddress(candidate.address, { limit: Math.min(10, env.candidateEvaluationSignatureLimit) }).catch(() => []))
           .map((signature) => signature.signature);
 
       for (const signature of sourceSignatures.reverse()) {
@@ -385,8 +406,8 @@ export const smartWalletDiscoveryV2Service = {
       if (!wallet) continue;
       await walletCandidateRepository.updateEvaluation(candidate.address, {
         preliminaryScore: Math.max(candidate.score, wallet.walletScore),
-        evaluationStatus: wallet.trackingStatus === "ACTIVE_TOP" || wallet.trackingStatus === "MANUAL_PINNED" ? "QUALIFIED" : wallet.trackingStatus === "NEEDS_MORE_DATA" || wallet.trackingStatus === "LEARNING_ACTIVE" || wallet.rankingLabel === "NEEDS_MORE_DATA" ? "NEEDS_MORE_DATA" : wallet.rejectionReason ? "REJECTED" : "EVALUATED",
-        rejectionReason: wallet.trackingStatus === "NEEDS_MORE_DATA" || wallet.trackingStatus === "LEARNING_ACTIVE" || wallet.rankingLabel === "NEEDS_MORE_DATA" ? "trade-first buyer candidate; needs more parsed meme coin activity before qualification" : wallet.rejectionReason,
+        evaluationStatus: ["QUALIFIED_ACTIVE", "QUALIFIED_SHADOW", "MANUAL_PINNED"].includes(wallet.trackingStatus) ? "QUALIFIED" : ["NEEDS_MORE_DATA", "LEARNING_POLL"].includes(wallet.trackingStatus) || wallet.rankingLabel === "NEEDS_MORE_DATA" ? "NEEDS_MORE_DATA" : wallet.rejectionReason ? "REJECTED" : "EVALUATED",
+        rejectionReason: ["NEEDS_MORE_DATA", "LEARNING_POLL"].includes(wallet.trackingStatus) || wallet.rankingLabel === "NEEDS_MORE_DATA" ? "trade-first buyer candidate; needs more parsed meme coin activity before qualification" : wallet.rejectionReason,
         evaluatedSignatureCount: candidate.signatures.size,
         memeTradeCount: wallet.memeTradeCount,
         parserConfidenceAvg: wallet.parserConfidenceAvg

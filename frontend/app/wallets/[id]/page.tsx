@@ -90,7 +90,7 @@ export default async function WalletDetailPage({ params }: { params: Promise<{ i
             <h2 className="mt-4 truncate text-3xl font-semibold text-white">{wallet.name}</h2>
             <p className="mt-2 font-mono text-sm text-slate-400">{shortAddress(wallet.address)}</p>
             <p className="mt-4 max-w-3xl text-sm text-slate-300">
-              Public wallet tracking only. QuickNode reads public Solana activity; this app does not store private keys, sign transactions, or execute trades.
+              Public wallet tracking only. The Solana read provider observes public activity; this app does not store private keys, sign transactions, or execute trades.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -117,7 +117,7 @@ export default async function WalletDetailPage({ params }: { params: Promise<{ i
         <GlassCard>
           <h2 className="text-xl font-semibold text-white">Current token holdings</h2>
           <div className="mt-4 space-y-2">
-            {holdings.length === 0 ? <p className="text-sm text-slate-400">No token holdings stored yet. Run a snapshot or backfill after QuickNode is configured.</p> : null}
+            {holdings.length === 0 ? <p className="text-sm text-slate-400">No token holdings stored yet. Run a snapshot or backfill after a Solana read provider is configured.</p> : null}
             {holdings.slice(0, 12).map((holding) => (
               <div key={holding.id} className="flex items-center justify-between gap-3 rounded-xl border border-cyan-300/10 bg-slate-950/60 p-3">
                 <div className="min-w-0">

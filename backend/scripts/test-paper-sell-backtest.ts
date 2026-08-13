@@ -1,4 +1,3 @@
-import { simulatePaperSellFill } from "../src/services/paperExecutionSimulator.js";
 import { evaluateSellSignal, type PairMetricSnapshotLike, type PaperPositionLike } from "../src/services/sellSignalEngine.js";
 
 const position: PaperPositionLike = {
@@ -11,7 +10,7 @@ const position: PaperPositionLike = {
   entryPriceUsd: 0.00001,
   quantity: 10_000_000,
   notionalUsd: 100,
-  status: "PARTIAL",
+  status: "PARTIALLY_CLOSED",
   tp1Hit: true,
   peakPriceUsd: 0.00002,
   peakLiquidityUsd: 60_000
@@ -72,7 +71,7 @@ for (const snapshot of snapshots) {
   }, new Date(snapshot.observedAt ?? new Date()));
   if (preview.action !== "HOLD") {
     exit = preview;
-    fillPrice = simulatePaperSellFill(snapshot, preview.action).fillPriceUsd;
+    fillPrice = snapshot.priceUsd;
     break;
   }
 }

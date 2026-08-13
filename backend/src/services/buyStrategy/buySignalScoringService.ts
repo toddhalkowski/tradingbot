@@ -2,6 +2,8 @@ import type { BuyStrategyConfig } from "../../config/buyStrategyConfig.js";
 import type { NormalizedDexPair } from "../../integrations/dexScreener/dexScreenerTypes.js";
 import { getBuyPressure, getMarketCap, getPairAgeMinutes } from "./marketSnapshotService.js";
 import type { BuyRecommendation, BuyScoreBreakdown, SmartWalletConfirmation } from "./types.js";
+import type { MarketIntelligence } from "./marketIntelligenceService.js";
+import type { NarrativeConfirmation } from "./narrativeConfirmationService.js";
 
 function clamp(value: number, min = 0, max = 100) {
   return Math.max(min, Math.min(max, value));
@@ -20,7 +22,9 @@ export function recommendationForScore(score: number, rejected: boolean): BuyRec
 export function scoreBuySignal(
   pair: NormalizedDexPair,
   smartWallet: SmartWalletConfirmation,
-  config: BuyStrategyConfig
+  config: BuyStrategyConfig,
+  intelligence?: MarketIntelligence,
+  narrative?: NarrativeConfirmation
 ): BuyScoreBreakdown {
   const marketCap = getMarketCap(pair) ?? 0;
   const ageMinutes = getPairAgeMinutes(pair);
@@ -109,6 +113,15 @@ export function scoreBuySignal(
     30
   );
 
+  // Completeness is a prerequisite for making a decision, not evidence that the
+  // trade itself is attractive. It remains visible for diagnostics but no longer
+  // inflates the opportunity score.
+  const marketIntelligenceScore = intelligence?.scoreAdjustment ?? 0;
+  // X is deliberately a small supporting adjustment. It cannot bypass the
+  // independent market-quality gate or create a purchase by itself.
+  const narrativeScore = narrative?.confirmed
+    ? clamp((narrative.score ?? 0) / 20, 0, 5)
+    : 0;
   const buyScore = Math.round(clamp(
     marketCapScore +
     liquidityScore +
@@ -117,7 +130,8 @@ export function scoreBuySignal(
     momentumScore +
     pairAgeScore +
     smartWalletScore +
-    dataQualityScore -
+    narrativeScore +
+    marketIntelligenceScore -
     riskPenalty,
     0,
     100
@@ -131,7 +145,9 @@ export function scoreBuySignal(
     momentumScore: Math.round(momentumScore),
     pairAgeScore: Math.round(pairAgeScore),
     smartWalletScore: Math.round(smartWalletScore),
+    narrativeScore: Math.round(narrativeScore),
     dataQualityScore: Math.round(dataQualityScore),
+    marketIntelligenceScore: Math.round(marketIntelligenceScore),
     riskPenalty: Math.round(riskPenalty),
     buyScore
   };

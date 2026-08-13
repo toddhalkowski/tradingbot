@@ -2,13 +2,14 @@ import { env } from "../config/env.js";
 import { trackedWalletRepository, mapTrackedWallet, type TrackedWalletRecord } from "../db/repositories/trackedWalletRepository.js";
 import { walletCandidateRepository } from "../db/repositories/walletCandidateRepository.js";
 import { walletRankingRepository } from "../db/repositories/walletRankingRepository.js";
-import { quickNodeWebSocketManager } from "../integrations/quicknode/quickNodeWebSocket.js";
+import { solanaReadWebSocketManager } from "../integrations/solanaRead/solanaReadWebSocket.js";
 import { logger } from "../utils/logger.js";
 import { topWalletSelectionService } from "./topWalletSelectionService.js";
 import { walletRankingService } from "./walletRankingService.js";
+import { walletEdgePromotionService } from "./walletEdgePromotionService.js";
 
 function walletWasActive(wallet: TrackedWalletRecord) {
-  return wallet.trackingStatus === "ACTIVE_TOP" || wallet.trackingStatus === "ACTIVE_TOP_150" || wallet.trackingStatus === "MANUAL_PINNED" || wallet.trackingStatus === "LEARNING_ACTIVE";
+  return ["QUALIFIED_ACTIVE", "QUALIFIED_SHADOW", "LEARNING_POLL", "MANUAL_PINNED"].includes(wallet.trackingStatus);
 }
 
 function isQualifiedWallet(wallet: TrackedWalletRecord) {
@@ -16,7 +17,21 @@ function isQualifiedWallet(wallet: TrackedWalletRecord) {
 }
 
 function isNeedsMoreDataWallet(wallet: TrackedWalletRecord) {
-  return wallet.rankingLabel === "NEEDS_MORE_DATA" || wallet.trackingStatus === "NEEDS_MORE_DATA" || wallet.trackingStatus === "LEARNING_ACTIVE";
+  return wallet.rankingLabel === "NEEDS_MORE_DATA" || wallet.trackingStatus === "NEEDS_MORE_DATA" || wallet.trackingStatus === "LEARNING_POLL";
+}
+
+function isProfitableNonMemeAudit(wallet: TrackedWalletRecord) {
+  const netPnl = Number(wallet.estimatedRealizedPnl?.toString() ?? 0);
+  const memeShare = Number(wallet.memeTradeShare?.toString() ?? 0);
+  return netPnl > 0 &&
+    (wallet.completedWalletOutcomes ?? 0) >= env.minCompletedWalletOutcomes &&
+    memeShare > 0 && memeShare < env.minVerifiedMemeTradeShare;
+}
+
+function qualifiedLifecycleState(wallet: TrackedWalletRecord, approvedWalletIds: Set<string>) {
+  if (wallet.trackingStatus === "QUALIFIED_ACTIVE") return "QUALIFIED_ACTIVE";
+  if (wallet.trackingStatus === "QUALIFIED_SHADOW" && approvedWalletIds.has(wallet.id)) return "QUALIFIED_ACTIVE";
+  return "QUALIFIED_SHADOW";
 }
 
 export const walletRebalanceService = {
@@ -30,10 +45,21 @@ export const walletRebalanceService = {
     try {
       await walletRankingService.rankAllWallets();
       const wallets = await trackedWalletRepository.eligibleForRanking();
+      const approvedWalletIds = await walletEdgePromotionService.approvedWalletIds();
       const selected = topWalletSelectionService.select(wallets);
       const selectedIds = new Set(selected.map((wallet) => wallet.id));
-      const remainingSlots = Math.max(0, env.currentActiveWalletTarget - selected.length);
-      const learningLimit = remainingSlots;
+      const combinedActiveCap = Math.min(20, env.currentActiveWalletTarget);
+      const remainingSlots = Math.max(0, combinedActiveCap - selected.length);
+      const learningFloor = Math.min(5, remainingSlots);
+      const preferredLearningTarget = Math.min(
+        8,
+        env.preferredLearningWallets,
+        env.maxLearningWallets,
+        remainingSlots
+      );
+      const learningLimit = remainingSlots >= learningFloor
+        ? Math.max(learningFloor, preferredLearningTarget)
+        : remainingSlots;
       const learningSelected = topWalletSelectionService.selectLearning(wallets, selectedIds, learningLimit);
       const learningIds = new Set(learningSelected.map((wallet) => wallet.id));
       const qualifiedWallets = wallets.filter(isQualifiedWallet).length;
@@ -47,9 +73,11 @@ export const walletRebalanceService = {
         const nextStatus = wallet.isManuallyPinned
           ? "MANUAL_PINNED"
           : selectedWallet
-            ? "ACTIVE_TOP"
+            ? qualifiedLifecycleState(wallet, approvedWalletIds)
             : learningWallet
-              ? "LEARNING_ACTIVE"
+              ? "LEARNING_POLL"
+              : isProfitableNonMemeAudit(wallet)
+                ? "LEARNING_AUDIT"
               : wallet.isBlacklisted
                 ? "BLACKLISTED"
                 : isNeedsMoreDataWallet(wallet)
@@ -60,7 +88,7 @@ export const walletRebalanceService = {
         if (promoted) promotedWallets += 1;
         if (demoted) {
           demotedWallets += 1;
-          quickNodeWebSocketManager.unsubscribeFromWallet(wallet.address);
+          solanaReadWebSocketManager.unsubscribeFromWallet(wallet.address);
         }
 
         const walletRank = selectedWallet ? rank++ : null;
@@ -74,11 +102,13 @@ export const walletRebalanceService = {
           profitableTradeCount: wallet.profitableTradeCount,
           losingTradeCount: wallet.losingTradeCount,
           estimatedAverageRoi: wallet.estimatedAverageRoi ? Number(wallet.estimatedAverageRoi.toString()) : null,
+          estimatedRealizedPnl: wallet.estimatedRealizedPnl ? Number(wallet.estimatedRealizedPnl.toString()) : null,
           estimatedWinRate: wallet.estimatedWinRate ? Number(wallet.estimatedWinRate.toString()) : null,
           rugExposureRatio: wallet.rugExposureRatio ? Number(wallet.rugExposureRatio.toString()) : null,
           staleDays: wallet.staleDays,
           parserConfidenceAvg: wallet.parserConfidenceAvg,
-          rejectionReason: selectedWallet || learningWallet || isNeedsMoreDataWallet(wallet) ? null : wallet.rejectionReason,
+          rejectionReason: selectedWallet || learningWallet || isNeedsMoreDataWallet(wallet) || isProfitableNonMemeAudit(wallet)
+            ? null : wallet.rejectionReason,
           activeSubscription: (selectedWallet || learningWallet) && wallet.activeSubscription,
           promoted,
           demoted
@@ -96,14 +126,19 @@ export const walletRebalanceService = {
               : isNeedsMoreDataWallet(wallet) ? "Needs more parsed meme coin activity before qualification."
                 : wallet.rejectionReason ?? "Ranking refreshed."
         });
-        if (promoted && selectedWallet) logger.info("[WALLET_PROMOTED_TO_ACTIVE_TOP]", { wallet: wallet.address, rank: walletRank });
+        if (promoted && selectedWallet) logger.info("[WALLET_PROMOTED_TO_QUALIFIED_SHADOW]", { wallet: wallet.address, rank: walletRank });
         if (demoted) logger.info("[WALLET_DEMOTED_FROM_ACTIVE_TOP]", { wallet: wallet.address, reason: wallet.rejectionReason ?? "outside active target" });
-        if (learningWallet) logger.info("[WALLET_LEARNING_ACTIVE]", { wallet: wallet.address, reason: "needs more parsed wallet activity" });
+        if (learningWallet) logger.info("[WALLET_LEARNING_POLL]", { wallet: wallet.address, reason: "bootstrap evidence collection only; zero trading influence" });
         if (!selectedWallet && !learningWallet && !wallet.isBlacklisted && !wallet.isManuallyPinned && !isNeedsMoreDataWallet(wallet)) logger.info("[WALLET_CANDIDATE_REJECTED]", { wallet: wallet.address, reason: wallet.rejectionReason ?? "outside active target" });
         await walletCandidateRepository.updateEvaluation(wallet.address, {
           preliminaryScore: wallet.walletScore,
-          evaluationStatus: selectedWallet ? "QUALIFIED" : isNeedsMoreDataWallet(wallet) || learningWallet ? "NEEDS_MORE_DATA" : wallet.rejectionReason ? "REJECTED" : "EVALUATED",
-          rejectionReason: selectedWallet ? null : isNeedsMoreDataWallet(wallet) || learningWallet ? "needs more parsed meme coin activity before qualification" : wallet.rejectionReason ?? "outside active target",
+          evaluationStatus: selectedWallet ? "QUALIFIED" : isNeedsMoreDataWallet(wallet) || learningWallet
+            ? "NEEDS_MORE_DATA" : isProfitableNonMemeAudit(wallet) ? "EVALUATED" : wallet.rejectionReason ? "REJECTED" : "EVALUATED",
+          rejectionReason: selectedWallet ? null : isNeedsMoreDataWallet(wallet) || learningWallet
+            ? "needs more parsed meme coin activity before qualification"
+            : isProfitableNonMemeAudit(wallet)
+              ? "profitable non-meme-focused wallet retained for zero-influence audit only"
+              : wallet.rejectionReason ?? "outside active target",
           evaluatedSignatureCount: wallet.memeTradeCount,
           memeTradeCount: wallet.memeTradeCount,
           parserConfidenceAvg: wallet.parserConfidenceAvg
@@ -111,6 +146,19 @@ export const walletRebalanceService = {
       }
 
       const activeCount = selected.length + learningSelected.length;
+      if (learningSelected.length < learningFloor) {
+        logger.warn("[WALLET_BOOTSTRAP_FLOOR_UNFILLED]", {
+          selected: learningSelected.length,
+          minimum: learningFloor,
+          preferred: preferredLearningTarget,
+          maximum: Math.min(10, env.maxLearningWallets),
+          credibleCandidatesAvailable: learningSelected.length,
+          remainingCombinedSlots: remainingSlots
+        });
+      }
+      if (activeCount > combinedActiveCap) {
+        throw new Error(`Wallet rebalance exceeded combined active cap (${activeCount}/${combinedActiveCap}).`);
+      }
       if (activeCount >= env.currentActiveWalletTarget) logger.info("[WALLET_ACTIVE_TARGET_REACHED]", { activeCount, currentActiveWalletTarget: env.currentActiveWalletTarget });
       await walletRankingRepository.finishRun(run.id, {
         evaluatedWallets: wallets.length,
@@ -133,6 +181,10 @@ export const walletRebalanceService = {
         demotedWallets,
         activeWalletCount: activeCount,
         learningActiveWalletCount: learningSelected.length,
+        learningWalletMinimum: learningFloor,
+        learningWalletPreferred: preferredLearningTarget,
+        learningWalletMaximum: Math.min(10, env.maxLearningWallets),
+        combinedActiveCap,
         currentActiveWalletTarget: env.currentActiveWalletTarget,
         maxTrackedWallets: env.maxTrackedWallets,
         wallets: (await trackedWalletRepository.top()).map(mapTrackedWallet)

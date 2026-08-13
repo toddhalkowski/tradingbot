@@ -2,7 +2,6 @@ import { pairMetricSnapshotRepository } from "../db/repositories/pairMetricSnaps
 import { paperPositionRepository } from "../db/repositories/paperPositionRepository.js";
 import { sellSignalEventRepository } from "../db/repositories/sellSignalEventRepository.js";
 import { tokenEnrichmentService } from "./tokenEnrichmentService.js";
-import { simulatePaperSellFill } from "./paperExecutionSimulator.js";
 import { evaluateSellSignal, type PairMetricSnapshotLike, type PaperPositionLike } from "./sellSignalEngine.js";
 import { walletCohortStateService } from "./walletCohortState.js";
 import { logger } from "../utils/logger.js";
@@ -33,13 +32,6 @@ async function getFreshSnapshot(position: PaperPositionLike): Promise<PairMetric
   return created;
 }
 
-function calculateRealized(position: PaperPositionLike, fillPriceUsd: number) {
-  const valueAtExit = fillPriceUsd * position.quantity;
-  const realizedPnlUsd = valueAtExit - position.notionalUsd;
-  const realizedReturnPct = position.notionalUsd > 0 ? (realizedPnlUsd / position.notionalUsd) * 100 : 0;
-  return { realizedPnlUsd, realizedReturnPct };
-}
-
 export const sellSignalService = {
   async resolveOpenPosition(input: { positionId?: string; tokenAddress?: string; pairAddress?: string }) {
     if (input.positionId) {
@@ -60,14 +52,12 @@ export const sellSignalService = {
     const snapshot = await getFreshSnapshot(position);
     const cohort = await walletCohortStateService.getForToken(position.tokenAddress, 15);
     const preview = evaluateSellSignal(position, snapshot, cohort);
-    const fill = simulatePaperSellFill(snapshot, preview.action);
-
     return {
       position,
       snapshot,
       cohort,
       preview,
-      simulatedFill: fill,
+      simulatedFill: null,
       disclaimer: "Paper-trade signal only. No real trade is executed and this is not financial advice."
     };
   },
@@ -94,7 +84,7 @@ export const sellSignalService = {
             snapshot,
             cohort,
             preview,
-            simulatedFill: simulatePaperSellFill(snapshot, preview.action),
+            simulatedFill: null,
             latencyMs
           };
         } catch (error) {
@@ -118,13 +108,7 @@ export const sellSignalService = {
     const rows = await this.listOpenPositionsWithSignals(limit);
 
     for (const row of rows) {
-      if (!row.preview || !row.snapshot || !row.simulatedFill) continue;
-
-      await paperPositionRepository.updatePeaks(
-        row.position.id,
-        row.preview.updatedPeaks.peakPriceUsd,
-        row.preview.updatedPeaks.peakLiquidityUsd
-      );
+      if (!row.preview || !row.snapshot) continue;
 
       if (row.preview.action !== "HOLD") {
         await sellSignalEventRepository.create({
@@ -134,8 +118,8 @@ export const sellSignalService = {
           priceUsd: row.snapshot.priceUsd,
           liquidityUsd: row.snapshot.liquidityUsd,
           walletSellClusterCount: row.cohort.sellClusterCount15m,
-          simulatedFillPriceUsd: row.simulatedFill.fillPriceUsd,
-          expectedSlippageBps: row.simulatedFill.expectedSlippageBps,
+          simulatedFillPriceUsd: null,
+          expectedSlippageBps: 0,
           latencyMs: row.latencyMs
         });
 
@@ -146,31 +130,11 @@ export const sellSignalService = {
           signalType: row.preview.signalType
         });
 
-        if (row.preview.action === "SELL_PARTIAL") {
-          await paperPositionRepository.markTp1(row.position.id);
-          logger.info("[PAPER_POSITION_PARTIAL_EXIT]", {
-            positionId: row.position.id,
-            tokenAddress: row.position.tokenAddress,
-            simulatedFillPriceUsd: row.simulatedFill.fillPriceUsd
-          });
-        }
-
-        if (row.preview.action === "SELL_FULL") {
-          const realized = calculateRealized(row.position, row.simulatedFill.fillPriceUsd);
-          await paperPositionRepository.closePosition({
-            id: row.position.id,
-            exitPriceUsd: row.simulatedFill.fillPriceUsd,
-            realizedPnlUsd: realized.realizedPnlUsd,
-            realizedReturnPct: realized.realizedReturnPct,
-            status: row.preview.signalType === "HARD_STOP_LOSS" ? "STOPPED" : "CLOSED"
-          });
-          logger.info("[PAPER_POSITION_FULL_EXIT]", {
-            positionId: row.position.id,
-            tokenAddress: row.position.tokenAddress,
-            simulatedFillPriceUsd: row.simulatedFill.fillPriceUsd,
-            realizedReturnPct: realized.realizedReturnPct
-          });
-        }
+        logger.info("[LEGACY_SELL_SIGNAL_TELEMETRY_ONLY]", {
+          positionId: row.position.id,
+          action: row.preview.action,
+          authoritativeExecutor: "paperPositionMonitorService"
+        });
       }
     }
 

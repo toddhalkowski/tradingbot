@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDashboard } from "../controllers/dashboardController.js";
+import { getCandidatePoolDashboard, getDashboard } from "../controllers/dashboardController.js";
 import {
   addWallet,
   addCandidateWallet,
@@ -20,8 +20,11 @@ import {
   pinWallet,
   rebalanceWallets,
   testQuickNodeWallet,
+  testSolanaWallet,
   unpinWallet,
   updateWallet
+  ,getWalletEdgeExperiment
+  ,approveWalletEdgePromotion
 } from "../controllers/walletController.js";
 import { getCoinById, getCoins } from "../controllers/coinController.js";
 import { getPortfolio } from "../controllers/portfolioController.js";
@@ -32,6 +35,9 @@ import {
   getNotificationLatencyMetrics,
   getNotifications,
   getLiveStatus,
+  getHeliusHealth,
+  getHeliusValidationSample,
+  recordHeliusValidation,
   markNotificationRead,
   previewDexToken,
   sendDexAlert,
@@ -65,6 +71,8 @@ import {
   getPaperPositions,
   getPaperTradingAccount,
   getPaperTradingStatus,
+  getExecutionQuoteCalibration,
+  getV5LiquidityCollapseResearch,
   processPaperBuySignal,
   resetPaperTrading,
   sendPaperTestNotification
@@ -75,6 +83,7 @@ import {
   approveStrategySuggestion,
   getFeaturePerformance,
   getLearningPerformance,
+  getLearningHealth,
   getLearningStatus,
   getStrategyConfigs,
   getStrategySuggestionDetail,
@@ -84,14 +93,30 @@ import {
   rejectStrategySuggestion,
   rollbackStrategyConfig,
   runLearning,
-  startSuggestionShadowTest
+  startSuggestionShadowTest,
+  getShadowExitPerformance,
+  getEntryRiskModels
 } from "../controllers/learningController.js";
 import { getTradeDecisionDebugger } from "../controllers/tradeDecisionDebuggerController.js";
-import { getXNarratives, getXNarrativeStatus, getXProfiles } from "../controllers/xNarrativeController.js";
+import { getXEvidenceExperiment, getXNarratives, getXNarrativeStatus, getXProfiles } from "../controllers/xNarrativeController.js";
+import { requireMutationAuth } from "../middleware/mutationAuth.js";
+import { runtimeSafetyService } from "../services/runtimeSafetyService.js";
 
 export const apiRouter = Router();
+apiRouter.use(requireMutationAuth);
+apiRouter.get("/system/runtime-safety", async (_req, res, next) => {
+  try {
+    res.json(await runtimeSafetyService.status());
+  } catch (error) {
+    next(error);
+  }
+});
+apiRouter.get("/system/helius-health", getHeliusHealth);
+apiRouter.get("/system/helius-validation-sample", getHeliusValidationSample);
+apiRouter.post("/system/helius-validations", recordHeliusValidation);
 
 apiRouter.get("/dashboard", getDashboard);
+apiRouter.get("/candidate-pool/dashboard", getCandidatePoolDashboard);
 apiRouter.get("/health/database", getDatabaseHealth);
 apiRouter.get("/wallets", getWallets);
 apiRouter.post("/wallets", addWallet);
@@ -113,7 +138,10 @@ apiRouter.get("/wallets/:id/events", getWalletEvents);
 apiRouter.get("/wallets/:id/transactions", getWalletTransactions);
 apiRouter.get("/wallets/:id/holdings", getWalletHoldings);
 apiRouter.get("/wallet-tracking/status", getWalletTrackingStatus);
+apiRouter.get("/wallet-tracking/edge-experiment", getWalletEdgeExperiment);
+apiRouter.post("/wallets/:id/approve-edge-promotion", approveWalletEdgePromotion);
 apiRouter.post("/test/quicknode-wallet", testQuickNodeWallet);
+apiRouter.post("/test/solana-wallet", testSolanaWallet);
 apiRouter.get("/coins", getCoins);
 apiRouter.get("/coins/:id", getCoinById);
 apiRouter.get("/market", getMarketData);
@@ -144,6 +172,8 @@ apiRouter.get("/buy-strategy/status", getBuyStrategyStatus);
 apiRouter.patch("/buy-strategy/config", updateBuyStrategyConfig);
 apiRouter.get("/trade-decision-debugger", getTradeDecisionDebugger);
 apiRouter.get("/paper-trading/status", getPaperTradingStatus);
+apiRouter.get("/paper-trading/execution-calibration", getExecutionQuoteCalibration);
+apiRouter.get("/paper-trading/v5-liquidity-collapse-research", getV5LiquidityCollapseResearch);
 apiRouter.get("/paper-trading/account", getPaperTradingAccount);
 apiRouter.get("/paper-trading/orders", getPaperOrders);
 apiRouter.get("/paper-trading/positions", getPaperPositions);
@@ -155,11 +185,14 @@ apiRouter.post("/paper-trading/positions/:id/check", checkPaperPosition);
 apiRouter.post("/paper-trading/positions/:id/close", closePaperPosition);
 apiRouter.post("/paper-trading/test-notification", sendPaperTestNotification);
 apiRouter.get("/learning/status", getLearningStatus);
+apiRouter.get("/learning/health", getLearningHealth);
 apiRouter.get("/learning/performance", getLearningPerformance);
 apiRouter.get("/learning/trade-outcomes", getTradeOutcomes);
 apiRouter.get("/learning/feature-performance", getFeaturePerformance);
 apiRouter.get("/learning/wallet-performance", getWalletPerformance);
 apiRouter.get("/learning/suggestions", getStrategySuggestions);
+apiRouter.get("/learning/shadow-exits", getShadowExitPerformance);
+apiRouter.get("/learning/entry-risk-models", getEntryRiskModels);
 apiRouter.get("/learning/suggestions/:id", getStrategySuggestionDetail);
 apiRouter.post("/learning/suggestions/:id/start-shadow-test", startSuggestionShadowTest);
 apiRouter.post("/learning/suggestions/:id/approve", approveStrategySuggestion);
@@ -172,6 +205,7 @@ apiRouter.post("/learning/analyze-trade/:paperPositionId", analyzePaperTrade);
 apiRouter.get("/x-narratives/status", getXNarrativeStatus);
 apiRouter.get("/x-narratives", getXNarratives);
 apiRouter.get("/x-narratives/profiles", getXProfiles);
+apiRouter.get("/x-narratives/evidence-experiment", getXEvidenceExperiment);
 apiRouter.get("/ai-decisions", getAiDecisions);
 apiRouter.get("/settings", getSettings);
 apiRouter.patch("/settings", updateSettings);

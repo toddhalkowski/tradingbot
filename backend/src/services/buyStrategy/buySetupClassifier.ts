@@ -2,8 +2,14 @@ import type { BuyStrategyConfig } from "../../config/buyStrategyConfig.js";
 import type { NormalizedDexPair } from "../../integrations/dexScreener/dexScreenerTypes.js";
 import { getBuyPressure, getMarketCap, getPairAgeMinutes } from "./marketSnapshotService.js";
 import type { BuySetupType, SmartWalletConfirmation } from "./types.js";
+import type { MarketIntelligence } from "./marketIntelligenceService.js";
 
-export function classifyBuySetup(pair: NormalizedDexPair, smartWallet: SmartWalletConfirmation, config: BuyStrategyConfig): BuySetupType {
+export function classifyBuySetup(
+  pair: NormalizedDexPair,
+  smartWallet: SmartWalletConfirmation,
+  config: BuyStrategyConfig,
+  intelligence?: MarketIntelligence
+): BuySetupType {
   const marketCap = getMarketCap(pair) ?? 0;
   const ageMinutes = getPairAgeMinutes(pair);
   const pressure = getBuyPressure(pair);
@@ -38,17 +44,16 @@ export function classifyBuySetup(pair: NormalizedDexPair, smartWallet: SmartWall
 
   if (smartWalletConfirmation) return "SMART_WALLET_CONFIRMATION";
 
-  const pullbackReentry =
-    (pair.priceChange1h >= config.minPriceChange1h || pair.priceChange6h >= 40) &&
-    pair.priceChange5m >= config.minPriceChange5m &&
-    pair.priceChange5m <= 40 &&
-    (pair.liquidityUsd ?? 0) >= config.preferredLiquidityUsd &&
-    pair.volume1h >= config.minVolume1hUsd &&
-    pressure.buySellRatio5m >= config.minBuySellRatio5m &&
-    smartWallet.netFlowUsd >= 0 &&
-    smartWallet.sells30m <= config.maxSmartWalletSells30m;
+  // Pullback re-entry is intentionally disabled for the active strategy.
+  // Historical paper results showed negative expectancy, so a redesigned
+  // version must prove itself in shadow mode before this classifier can emit it.
 
-  if (pullbackReentry) return "PULLBACK_REENTRY";
+  if (intelligence?.regime === "BREAKOUT" && pair.priceChange5m > 0 && pair.priceChange5m <= config.maxPriceChange5m) {
+    return "MARKET_BREAKOUT";
+  }
+
+  // Stabilized recovery is shadow-only. The first measured active cohort was
+  // 0/3 with severe losses, so this classifier must not create new positions.
 
   return "NONE";
 }

@@ -23,6 +23,12 @@ export type PaperOrderRecord = {
   simulatedFeeUsd: DecimalLike;
   filledSizeUsd: DecimalLike;
   filledTokenAmount: DecimalLike;
+  fillRatio: DecimalLike;
+  quoteAgeMs: number | null;
+  priceImpactBps: number;
+  networkFeeUsd: DecimalLike;
+  routingFeeUsd: DecimalLike;
+  executionDetailsJson: unknown;
   rejectionReason: string | null;
   strategyReason: string | null;
   createdAt: Date;
@@ -41,6 +47,9 @@ export function mapPaperOrder(row: PaperOrderRecord) {
     simulatedFeeUsd: numberOrNull(row.simulatedFeeUsd),
     filledSizeUsd: numberOrNull(row.filledSizeUsd),
     filledTokenAmount: numberOrNull(row.filledTokenAmount),
+    fillRatio: numberOrNull(row.fillRatio),
+    networkFeeUsd: numberOrNull(row.networkFeeUsd),
+    routingFeeUsd: numberOrNull(row.routingFeeUsd),
     createdAt: row.createdAt.toISOString(),
     filledAt: row.filledAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString()
@@ -55,6 +64,9 @@ const selectOrder = `
   simulated_fill_price_usd AS "simulatedFillPriceUsd", simulated_slippage_bps AS "simulatedSlippageBps",
   simulated_fee_usd AS "simulatedFeeUsd", filled_size_usd AS "filledSizeUsd",
   filled_token_amount AS "filledTokenAmount", rejection_reason AS "rejectionReason",
+  fill_ratio AS "fillRatio", quote_age_ms AS "quoteAgeMs", price_impact_bps AS "priceImpactBps",
+  network_fee_usd AS "networkFeeUsd", routing_fee_usd AS "routingFeeUsd",
+  execution_details_json AS "executionDetailsJson",
   strategy_reason AS "strategyReason", created_at AS "createdAt", filled_at AS "filledAt",
   updated_at AS "updatedAt"
 `;
@@ -100,17 +112,30 @@ export const paperOrderRepository = {
     feeUsd: number;
     filledSizeUsd: number;
     filledTokenAmount: number;
+    status?: "FILLED" | "PARTIALLY_FILLED";
+    fillRatio?: number;
+    quoteAgeMs?: number;
+    priceImpactBps?: number;
+    networkFeeUsd?: number;
+    routingFeeUsd?: number;
+    executionDetailsJson?: Record<string, unknown>;
   }) {
     const rows = await prisma.$queryRaw<PaperOrderRecord[]>`
       UPDATE paper_orders
       SET position_id = COALESCE(${input.positionId ?? null}::uuid, position_id),
-          status = 'FILLED',
+          status = ${input.status ?? "FILLED"},
           market_price_usd = ${input.marketPriceUsd},
           simulated_fill_price_usd = ${input.fillPriceUsd},
           simulated_slippage_bps = ${input.slippageBps},
           simulated_fee_usd = ${input.feeUsd},
           filled_size_usd = ${input.filledSizeUsd},
           filled_token_amount = ${input.filledTokenAmount},
+          fill_ratio = ${input.fillRatio ?? 1},
+          quote_age_ms = ${input.quoteAgeMs ?? 0},
+          price_impact_bps = ${input.priceImpactBps ?? 0},
+          network_fee_usd = ${input.networkFeeUsd ?? 0},
+          routing_fee_usd = ${input.routingFeeUsd ?? 0},
+          execution_details_json = ${input.executionDetailsJson ? JSON.stringify(input.executionDetailsJson) : null}::jsonb,
           filled_at = now(),
           updated_at = now()
       WHERE id = ${input.id}::uuid
@@ -119,20 +144,38 @@ export const paperOrderRepository = {
     return mapPaperOrder(rows[0]);
   },
 
-  async markRejected(id: string, rejectionReason: string) {
+  async markRejected(id: string, rejectionReason: string, execution?: {
+    fillRatio?: number;
+    quoteAgeMs?: number;
+    priceImpactBps?: number;
+    networkFeeUsd?: number;
+    routingFeeUsd?: number;
+    details?: Record<string, unknown>;
+  }) {
     const rows = await prisma.$queryRaw<PaperOrderRecord[]>`
       UPDATE paper_orders
-      SET status = 'REJECTED', rejection_reason = ${rejectionReason}, updated_at = now()
+      SET status = 'REJECTED',
+          rejection_reason = ${rejectionReason},
+          fill_ratio = ${execution?.fillRatio ?? null},
+          quote_age_ms = ${execution?.quoteAgeMs ?? null},
+          price_impact_bps = ${execution?.priceImpactBps ?? 0},
+          network_fee_usd = ${execution?.networkFeeUsd ?? 0},
+          routing_fee_usd = ${execution?.routingFeeUsd ?? 0},
+          execution_details_json = ${execution?.details ? JSON.stringify(execution.details) : null}::jsonb,
+          updated_at = now()
       WHERE id = ${id}::uuid
       RETURNING ${Prisma.raw(selectOrder)}
     `;
     return mapPaperOrder(rows[0]);
   },
 
-  async list(limit = 100) {
+  async list(limit = 100, paperAccountId?: string) {
     const rows = await prisma.$queryRawUnsafe<PaperOrderRecord[]>(
-      `SELECT ${selectOrder} FROM paper_orders ORDER BY created_at DESC LIMIT $1`,
-      Math.min(limit, 250)
+      `SELECT ${selectOrder} FROM paper_orders
+       WHERE ($2::uuid IS NULL OR paper_account_id = $2::uuid)
+       ORDER BY created_at DESC LIMIT $1`,
+      Math.min(limit, 250),
+      paperAccountId ?? null
     );
     return rows.map(mapPaperOrder);
   }

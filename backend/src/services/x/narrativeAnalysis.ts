@@ -31,6 +31,90 @@ function keyFor(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 }
 
+function normalizedPromotionText(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g, " ")
+    .replace(/[$#][a-z][a-z0-9_]+/gi, " ")
+    .replace(/\b(?:nfa|dyor|not financial advice|solana|memecoin|meme coin)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function postLinks(text: string) {
+  return unique(Array.from(text.matchAll(/https?:\/\/[^\s)]+/gi)).map((match) => match[0].toLowerCase()));
+}
+
+export function detectCoordinatedPromotion(posts: ExtractedPost[]) {
+  const flags = new Set<string>();
+  const authorsFor = (values: Array<{ key: string; author: string }>, minimumAuthors: number) => {
+    const grouped = new Map<string, Set<string>>();
+    for (const value of values) {
+      const authors = grouped.get(value.key) ?? new Set<string>();
+      authors.add(value.author);
+      grouped.set(value.key, authors);
+    }
+    return Array.from(grouped.values()).some((authors) => authors.size >= minimumAuthors);
+  };
+
+  const normalizedTexts = posts
+    .map((row) => ({ key: normalizedPromotionText(row.post.text), author: row.post.author_id }))
+    .filter((row) => row.key.length >= 20);
+  if (authorsFor(normalizedTexts, 2)) flags.add("coordinated_duplicate_text");
+
+  const links = posts.flatMap((row) => postLinks(row.post.text)
+    .map((key) => ({ key, author: row.post.author_id })));
+  if (authorsFor(links, 2)) flags.add("coordinated_shared_link");
+
+  const combinations = posts
+    .filter((row) => row.cashtags.length >= 2)
+    .map((row) => ({ key: [...row.cashtags].sort().join("|"), author: row.post.author_id }));
+  if (authorsFor(combinations, 3)) flags.add("coordinated_cashtag_cluster");
+
+  if (posts.length >= 3 && new Set(posts.map((row) => row.post.author_id)).size >= 3) {
+    const times = posts.map((row) => new Date(row.post.created_at).getTime()).filter(Number.isFinite);
+    if (times.length >= 3 && Math.max(...times) - Math.min(...times) <= 5 * 60_000) {
+      flags.add("coordinated_posting_burst");
+    }
+  }
+  return Array.from(flags);
+}
+
+export function exactTokenEvidence(
+  narrative: ReturnType<typeof groupNarratives>["narratives"][number]
+) {
+  if (narrative.category !== "token") {
+    return { symbol: null, confirmedAddresses: [], exactAuthorCount: 0 };
+  }
+  const symbol = narrative.displayName.startsWith("$")
+    ? narrative.displayName.replace(/^\$/, "").toUpperCase()
+    : null;
+  const narrativeAddress = narrative.key.startsWith("token_address_")
+    ? narrative.displayName
+    : null;
+  const relevantPosts = narrative.posts.filter((row) => (
+    (symbol !== null && row.cashtags.includes(symbol)) ||
+    (narrativeAddress !== null && row.tokenAddresses.includes(narrativeAddress))
+  ));
+  const addressAuthors = new Map<string, Set<string>>();
+  for (const row of relevantPosts) {
+    for (const address of row.tokenAddresses) {
+      const authors = addressAuthors.get(address) ?? new Set<string>();
+      authors.add(row.post.author_id);
+      addressAuthors.set(address, authors);
+    }
+  }
+  return {
+    symbol,
+    exactAuthorCount: new Set(relevantPosts.map((row) => row.post.author_id)).size,
+    confirmedAddresses: Array.from(addressAuthors.entries())
+      .filter(([, authors]) => authors.size >= 2)
+      .map(([address]) => address)
+  };
+}
+
 export function extractPostSignals(post: XPost): ExtractedPost {
   const textLower = post.text.toLowerCase();
   const cashtags = unique(Array.from(post.text.matchAll(/\$([A-Za-z][A-Za-z0-9]{1,9})\b/g))
@@ -48,6 +132,13 @@ export function extractPostSignals(post: XPost): ExtractedPost {
 
   for (const symbol of cashtags) {
     narratives.push({ key: `token_${symbol.toLowerCase()}`, displayName: `$${symbol}`, category: "token" });
+  }
+  for (const address of tokenAddresses) {
+    narratives.push({
+      key: `token_address_${address.toLowerCase()}`,
+      displayName: address,
+      category: "token"
+    });
   }
   const metrics = post.public_metrics ?? {};
   const engagement = (metrics.like_count ?? 0) + (metrics.reply_count ?? 0) * 2 +

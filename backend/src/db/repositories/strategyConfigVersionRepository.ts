@@ -97,6 +97,85 @@ export const strategyConfigVersionRepository = {
     return mapRow(rows[0]);
   },
 
+  async ensureActiveRelease(input: {
+    releaseKey: string;
+    name: string;
+    description: string;
+    createdReason: string;
+  }) {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        `SELECT ${selectConfigVersion}
+         FROM strategy_config_versions
+         WHERE config_json->>'releaseKey' = $1
+         ORDER BY version DESC
+         LIMIT 1`,
+        input.releaseKey
+      );
+      if (existing[0]) {
+        const release = mapRow(existing[0]);
+        if (release.status !== "ACTIVE") {
+          await tx.$executeRaw`UPDATE strategy_config_versions SET status = 'RETIRED', deactivated_at = now() WHERE status = 'ACTIVE'`;
+          const activated = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+            `UPDATE strategy_config_versions
+             SET status = 'ACTIVE', activated_at = COALESCE(activated_at, now()), deactivated_at = NULL
+             WHERE id = $1::uuid
+             RETURNING ${selectConfigVersion}`,
+            release.id
+          );
+          return mapRow(activated[0]);
+        }
+        return release;
+      }
+
+      const current = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        `SELECT ${selectConfigVersion}
+         FROM strategy_config_versions
+         WHERE status = 'ACTIVE'
+         ORDER BY version DESC
+         LIMIT 1`
+      );
+      const currentId = current[0] ? String(current[0].id) : null;
+      const config = {
+        releaseKey: input.releaseKey,
+        buyStrategy: getBuyStrategyConfig(),
+        paperTrading: getPaperTradingConfig(),
+        guardrails: {
+          recognizedSetupRequired: true,
+          pullbackReentryEnabled: false,
+          realTradingEnabled: false,
+          maxPositionSizeUsd: 20,
+          manualPromotionRequired: true
+        }
+      };
+
+      await tx.$executeRaw`UPDATE strategy_config_versions SET status = 'RETIRED', deactivated_at = now() WHERE status = 'ACTIVE'`;
+      const rows = await tx.$queryRaw<Array<Record<string, unknown>>>`
+        INSERT INTO strategy_config_versions (
+          version, name, description, config_json, source, status,
+          created_from_version_id, created_reason, activated_at
+        )
+        VALUES (
+          COALESCE((SELECT max(version) + 1 FROM strategy_config_versions), 1),
+          ${input.name},
+          ${input.description},
+          ${config as Prisma.InputJsonValue},
+          'system_release',
+          'ACTIVE',
+          ${currentId}::uuid,
+          ${input.createdReason},
+          now()
+        )
+        RETURNING
+          id, version, name, description, config_json AS "configJson", source, status,
+          created_from_version_id AS "createdFromVersionId", created_reason AS "createdReason",
+          created_at AS "createdAt", activated_at AS "activatedAt", deactivated_at AS "deactivatedAt",
+          approved_by AS "approvedBy", notes
+      `;
+      return mapRow(rows[0]);
+    });
+  },
+
   async createDraft(input: {
     name: string;
     description?: string | null;

@@ -5,6 +5,7 @@ export type BuyStrategyConfig = {
   telegramEnabled: boolean;
   realAutoBuyEnabled: boolean;
   paperBuyEnabled: boolean;
+  paperAllowMarketQualityWithoutConfirmation: boolean;
   basePositionUsd: number;
   maxPositionUsd: number;
   minPositionUsd: number;
@@ -12,6 +13,8 @@ export type BuyStrategyConfig = {
   preferredLiquidityUsd: number;
   minVolume5mUsd: number;
   minVolume1hUsd: number;
+  minVolume5mLiquidityRatio: number;
+  minVolume1hLiquidityRatio: number;
   minVolume24hUsd: number;
   min5mTxns: number;
   min1hTxns: number;
@@ -63,6 +66,7 @@ export function getBuyStrategyConfig(): BuyStrategyConfig {
     telegramEnabled: env.enableBuySignalTelegram,
     realAutoBuyEnabled: env.enableRealAutoBuy,
     paperBuyEnabled: env.enablePaperBuy,
+    paperAllowMarketQualityWithoutConfirmation: env.paperAllowMarketQualityWithoutConfirmation,
     basePositionUsd: env.basePositionUsd,
     maxPositionUsd: Math.min(env.maxPositionUsd, 20),
     minPositionUsd: env.minPositionUsd,
@@ -70,6 +74,8 @@ export function getBuyStrategyConfig(): BuyStrategyConfig {
     preferredLiquidityUsd: env.preferredLiquidityUsd,
     minVolume5mUsd: env.minVolume5mUsd,
     minVolume1hUsd: env.minVolume1hUsd,
+    minVolume5mLiquidityRatio: env.minVolume5mLiquidityRatio,
+    minVolume1hLiquidityRatio: env.minVolume1hLiquidityRatio,
     minVolume24hUsd: env.minVolume24hUsd,
     min5mTxns: env.min5mTxns,
     min1hTxns: env.min1hTxns,
@@ -123,6 +129,8 @@ export function updateBuyStrategyRuntimeConfig(input: Partial<BuyStrategyConfig>
   if (input.minLiquidityUsd !== undefined) safe.minLiquidityUsd = Math.max(1_000, input.minLiquidityUsd);
   if (input.minVolume5mUsd !== undefined) safe.minVolume5mUsd = Math.max(0, input.minVolume5mUsd);
   if (input.minVolume1hUsd !== undefined) safe.minVolume1hUsd = Math.max(0, input.minVolume1hUsd);
+  if (input.minVolume5mLiquidityRatio !== undefined) safe.minVolume5mLiquidityRatio = Math.max(0, Math.min(10, input.minVolume5mLiquidityRatio));
+  if (input.minVolume1hLiquidityRatio !== undefined) safe.minVolume1hLiquidityRatio = Math.max(0, Math.min(10, input.minVolume1hLiquidityRatio));
   if (input.min5mTxns !== undefined) safe.min5mTxns = Math.max(1, Math.floor(input.min5mTxns));
   if (input.minMarketCapUsd !== undefined) safe.minMarketCapUsd = Math.max(1_000, input.minMarketCapUsd);
   if (input.maxBuyMarketCapUsd !== undefined) safe.maxBuyMarketCapUsd = Math.max(10_000, input.maxBuyMarketCapUsd);
@@ -131,7 +139,7 @@ export function updateBuyStrategyRuntimeConfig(input: Partial<BuyStrategyConfig>
   if (input.maxOpenPositions !== undefined) safe.maxOpenPositions = Math.max(1, Math.min(Math.floor(input.maxOpenPositions), 20));
   if (input.maxBuysPerDay !== undefined) safe.maxBuysPerDay = Math.max(0, Math.min(Math.floor(input.maxBuysPerDay), 25));
   if (input.buyCooldownMinutes !== undefined) safe.buyCooldownMinutes = Math.max(1, Math.floor(input.buyCooldownMinutes));
-  if (input.maxDailyLossUsd !== undefined) safe.maxDailyLossUsd = Math.max(1, input.maxDailyLossUsd);
+  if (input.maxDailyLossUsd !== undefined) safe.maxDailyLossUsd = Math.max(0, input.maxDailyLossUsd);
 
   runtimeOverrides = { ...runtimeOverrides, ...safe };
   return getBuyStrategyConfig();

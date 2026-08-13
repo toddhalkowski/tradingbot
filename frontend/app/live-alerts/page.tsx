@@ -25,8 +25,8 @@ export default async function LiveAlertsPage() {
           <div className="flex flex-wrap gap-2">
             <StatusBadge label={status.telegram.enabled ? "Telegram enabled" : "Telegram manual/setup"} tone={status.telegram.enabled ? "green" : "amber"} />
             <StatusBadge label={status.liveAlertWorker.enabled ? "Worker active" : "Worker disabled"} tone={status.liveAlertWorker.enabled ? "green" : "slate"} />
-            <StatusBadge label={status.quickNodeWalletTracking.rpc.online ? "QuickNode RPC online" : "QuickNode wallet tracking offline"} tone={status.quickNodeWalletTracking.rpc.online ? "green" : "slate"} />
-            <StatusBadge label={status.quickNodeWalletTracking.websocket.connected ? `Wallet WSS ${status.quickNodeWalletTracking.websocket.activeSubscriptions}` : "Wallet WSS disconnected"} tone={status.quickNodeWalletTracking.websocket.connected ? "green" : "slate"} />
+            <StatusBadge label={status.solanaWalletTracking.rpc.online ? "Solana RPC online" : "Wallet tracking offline"} tone={status.solanaWalletTracking.rpc.online ? "green" : "slate"} />
+            <StatusBadge label={status.solanaWalletTracking.websocket.connected ? `Wallet WSS ${status.solanaWalletTracking.websocket.activeSubscriptions}` : "Wallet WSS disconnected"} tone={status.solanaWalletTracking.websocket.connected ? "green" : "slate"} />
           </div>
         </div>
       </section>

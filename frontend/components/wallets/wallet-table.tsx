@@ -85,7 +85,7 @@ export function WalletTable({ wallets }: { wallets: Wallet[] }) {
             <option value="CANDIDATE">Candidate</option>
             <option value="PAUSED">Paused</option>
             <option value="BLACKLISTED">Blacklisted</option>
-            <option value="Tracking">Mock tracking</option>
+            <option value="Tracking">Tracking</option>
           </select>
         </div>
         <button

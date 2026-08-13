@@ -8,6 +8,7 @@ const tx: QuickNodeTransaction = {
   meta: {
     err: null,
     fee: 5000,
+    logMessages: ["Program log: Instruction: Swap"],
     preBalances: [2_000_000_000],
     postBalances: [1_500_000_000],
     preTokenBalances: [],
@@ -25,4 +26,17 @@ const tx: QuickNodeTransaction = {
   }
 };
 
-console.log(JSON.stringify(walletEventParser.parse(wallet, "sample-signature", tx), null, 2));
+const parsed = walletEventParser.parse(wallet, "sample-signature", tx);
+console.log(JSON.stringify(parsed, null, 2));
+if (parsed.eventType !== "BUY" || parsed.parserConfidence < 90) {
+  throw new Error("Confirmed swap should parse as a high-confidence buy.");
+}
+
+const administrative = structuredClone(tx);
+administrative.meta!.logMessages = ["Program log: Instruction: MintTo"];
+const administrativeParsed = walletEventParser.parse(wallet, "mint-signature", administrative);
+if (administrativeParsed.eventType === "BUY" || administrativeParsed.eventType === "SELL") {
+  throw new Error("Administrative token movement must not be classified as a trade.");
+}
+
+console.log("✅ Wallet parser distinguishes swaps from administrative token movement");

@@ -11,7 +11,10 @@ export function startCoinCleanupJob() {
     coinIngestionService
       .cleanupInactiveCoins()
       .then((result) => {
-        console.log(`Coin cleanup completed. Deleted ${result.deleted} inactive coins.`);
+        console.log(
+          `Coin cleanup completed. Deleted ${result.deleted} inactive records ` +
+          `(${result.legacyCoinsDeleted} catalog coins, ${result.discoveredTokensDeleted} discovery tokens).`
+        );
       })
       .catch((error) => {
         console.error(error instanceof Error ? error.message : "Coin cleanup failed.");

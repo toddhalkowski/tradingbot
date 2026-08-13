@@ -18,6 +18,12 @@ export function createApp() {
     res.json({
       ok: true,
       mode: env.phase,
+      runtimePaused: env.pauseTradingRuntime,
+      databaseBackend: process.env.RAILWAY_ENVIRONMENT_ID || env.databaseUrl?.includes("railway")
+        ? "railway"
+        : env.databaseUrl?.includes("neon.tech")
+          ? "neon"
+          : "unknown",
       message: "Trading API is running. Coin data is stored in PostgreSQL and refreshed from DEX Screener."
     });
   });

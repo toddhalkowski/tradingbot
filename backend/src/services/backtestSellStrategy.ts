@@ -1,7 +1,8 @@
 import { backtestRunRepository } from "../db/repositories/backtestRunRepository.js";
 import { pairMetricSnapshotRepository } from "../db/repositories/pairMetricSnapshotRepository.js";
 import { paperPositionRepository } from "../db/repositories/paperPositionRepository.js";
-import { simulatePaperSellFill } from "./paperExecutionSimulator.js";
+import { simulatePaperSellFill } from "./paperTrading/paperFillSimulator.js";
+import { getPaperTradingConfig } from "../config/paperTradingConfig.js";
 import {
   evaluateSellSignal,
   SELL_SIGNAL_RULE_VERSION,
@@ -35,6 +36,44 @@ function drawdownPct(values: number[]) {
 
 function minutesBetween(start: string | Date, end: string | Date) {
   return Math.max(0, Math.floor((new Date(end).getTime() - new Date(start).getTime()) / 60_000));
+}
+
+function realisticBacktestFill(position: PaperPositionLike, snapshot: PairMetricSnapshotLike, sellPercent: number) {
+  return simulatePaperSellFill({
+    chainId: snapshot.chainId,
+    pairAddress: snapshot.pairAddress,
+    tokenAddress: snapshot.tokenAddress,
+    tokenName: "",
+    tokenSymbol: "",
+    priceUsd: snapshot.priceUsd,
+    liquidityUsd: snapshot.liquidityUsd ?? null,
+    liquidityBase: null,
+    liquidityQuote: null,
+    fdv: snapshot.fdv ?? null,
+    marketCap: snapshot.marketCap ?? null,
+    volume5m: snapshot.volume5m,
+    volume1h: snapshot.volume1h,
+    volume6h: 0,
+    volume24h: snapshot.volume24h,
+    buys5m: snapshot.buys5m,
+    sells5m: snapshot.sells5m,
+    buys1h: snapshot.buys1h,
+    sells1h: snapshot.sells1h,
+    buys24h: 0,
+    sells24h: 0,
+    priceChange5m: snapshot.priceChange5m,
+    priceChange1h: snapshot.priceChange1h,
+    priceChange6h: 0,
+    priceChange24h: 0,
+    boostAmount: 0,
+    pairCreatedAt: null,
+    observedAtMs: new Date(snapshot.observedAt ?? new Date()).getTime(),
+    rawPayload: snapshot
+  }, position.quantity * sellPercent / 100, getPaperTradingConfig(), {
+    nowMs: new Date(snapshot.observedAt ?? new Date()).getTime(),
+    seed: `${position.id}:${snapshot.observedAt}`,
+    referenceLiquidityUsd: position.peakLiquidityUsd
+  });
 }
 
 export type BacktestResult = {
@@ -76,7 +115,7 @@ function replayPosition(position: PaperPositionLike, snapshots: PairMetricSnapsh
       new Date(snapshot.observedAt ?? new Date())
     );
     if (preview.action !== "HOLD") {
-      const fill = simulatePaperSellFill(snapshot, preview.action);
+      const fill = realisticBacktestFill(position, snapshot, preview.suggestedExitPct || 100);
       const exitReturnPct = position.entryPriceUsd > 0
         ? ((fill.fillPriceUsd - position.entryPriceUsd) / position.entryPriceUsd) * 100
         : 0;
@@ -93,7 +132,7 @@ function replayPosition(position: PaperPositionLike, snapshots: PairMetricSnapsh
         exitSignalType: preview.signalType,
         exitReturnPct,
         timeToExitMinutes: minutesBetween(position.entryTs, snapshot.observedAt ?? new Date()),
-        expectedSlippageBps: fill.expectedSlippageBps,
+        expectedSlippageBps: fill.slippageBps,
         realizedPnlUsd: (fill.fillPriceUsd - position.entryPriceUsd) * position.quantity,
         opportunityCostPct: Math.max(0, bestLaterReturnPct - exitReturnPct),
         exitAt: new Date(snapshot.observedAt ?? new Date()).toISOString()

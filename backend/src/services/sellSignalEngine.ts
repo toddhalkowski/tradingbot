@@ -1,6 +1,13 @@
 export const SELL_SIGNAL_RULE_VERSION = "HYBRID_MEME_MICRO_POSITION_EXIT_V1";
 
-export type PaperPositionStatus = "OPEN" | "PARTIAL" | "CLOSED" | "STOPPED";
+export type PaperPositionStatus =
+  | "OPEN"
+  | "PARTIALLY_CLOSED"
+  | "CLOSED"
+  | "STOPPED_OUT"
+  | "TAKE_PROFIT_CLOSED"
+  | "EMERGENCY_CLOSED"
+  | "EXPIRED";
 export type SellSignalAction = "HOLD" | "SELL_PARTIAL" | "SELL_FULL";
 
 export type PaperPositionLike = {

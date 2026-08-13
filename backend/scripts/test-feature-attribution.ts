@@ -1,8 +1,9 @@
-import { calculateWindowMetric } from "../src/services/learning/strategyPerformanceService.js";
+import { calculateWindowMetric, strategyPerformanceService } from "../src/services/learning/strategyPerformanceService.js";
 
-const metric = calculateWindowMetric("test", [
+const outcomes = [
   {
-    paperPositionId: "1",
+    paperPositionId: "z-old",
+    createdAt: "2026-01-01T00:00:00.000Z",
     buySignalId: null,
     strategyConfigVersionId: null,
     tokenAddress: "a",
@@ -38,7 +39,8 @@ const metric = calculateWindowMetric("test", [
     tradeQualityScore: 90
   },
   {
-    paperPositionId: "2",
+    paperPositionId: "a-new",
+    createdAt: "2026-01-02T00:00:00.000Z",
     buySignalId: null,
     strategyConfigVersionId: null,
     tokenAddress: "b",
@@ -73,10 +75,16 @@ const metric = calculateWindowMetric("test", [
     wasExitTooLate: false,
     tradeQualityScore: 10
   }
-]);
+];
+
+const metric = calculateWindowMetric("test", outcomes);
 
 if (metric.tradeCount !== 2) throw new Error("Expected two trades in metric.");
 if (metric.winRate !== 50) throw new Error(`Expected 50% win rate, got ${metric.winRate}.`);
 if (metric.hit2xRate !== 50) throw new Error(`Expected 50% 2x hit rate, got ${metric.hit2xRate}.`);
+const lastOne = strategyPerformanceService.calculateWindows(outcomes, [1]).find((row) => row.windowName === "last_1");
+if (!lastOne || lastOne.averageReturnPercent !== -30) {
+  throw new Error("Expected chronological windowing to use createdAt rather than UUID order.");
+}
 
 console.log("Feature/performance metric calculations OK.");

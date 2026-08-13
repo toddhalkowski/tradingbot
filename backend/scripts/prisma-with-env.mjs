@@ -33,10 +33,10 @@ const backendEnv = loadEnvFile(path.join(backendRoot, ".env.local"));
 const backendDotEnv = loadEnvFile(path.join(backendRoot, ".env"));
 
 const env = {
-  ...process.env,
   ...backendDotEnv,
   ...backendEnv,
-  ...rootEnv
+  ...rootEnv,
+  ...process.env
 };
 
 const prismaCli = path.join(backendRoot, "node_modules", "prisma", "build", "index.js");
