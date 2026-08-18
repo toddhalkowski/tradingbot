@@ -185,6 +185,8 @@ export const candidateSnapshotService = {
         recentLiquidityChangePercent: intelligence.recentLiquidityChangePercent,
         recentVolumeRetentionRatio: intelligence.recentVolumeRetentionRatio,
         confirmationWindowMinutes: intelligence.confirmationWindowMinutes,
+        confirmationObservationCount: intelligence.confirmationObservationCount ?? 0,
+        confirmationSpanMinutes: intelligence.confirmationSpanMinutes ?? null,
         fullWindowMaxLiquidityDrawdownPercent: intelligence.fullWindowMaxLiquidityDrawdownPercent,
         fullWindowWorstPriceChange5m: intelligence.fullWindowWorstPriceChange5m,
         fullWindowPriceRangePercent: intelligence.fullWindowPriceRangePercent,

@@ -12,6 +12,7 @@ const intelligence = {
   volumeRetentionRatio: 0.86, buyPressureChange: 0.01, positiveBuyPressureObservations: 4,
   breakoutPersistenceObservations: 4, recentWindowSampleCount: 4, recentBreakoutObservations: 4,
   recentPositiveBuyPressureObservations: 4, recentLiquidityChangePercent: 3,
+  recentObservationSpanMinutes: 9, confirmationObservationCount: 4, confirmationSpanMinutes: 9,
   recentVolumeRetentionRatio: 0.95, recentPriceChangePercent: 6, distanceFromRecentHighPercent: -2,
   priceAcceleration: 0.8, recentLiquidityChangePercent: 15, liquidityChangePercent: 15, buyPressure: 0.72, impliedAverageTradeUsd: 110,
   flowQuality: "healthy", marketBreadth: "risk_on", solRegime: "RISK_ON", solPriceChange5m: 1,
@@ -36,6 +37,15 @@ assert(!evaluate(39_999, 10_000).passed, "V8 must reject market caps below $40k.
 assert(!evaluate(100_001, 20_000).passed, "V8 must reject every market cap above $100k.");
 assert(!evaluate(80_000, 7_999).passed, "V8 must reject liquidity below 10% of market cap.");
 assert(evaluate(80_000, 8_000).passed, "V8 must accept exactly 10% liquidity when all other gates pass.");
+const compressedV8 = evaluateV8EarlyMeme({
+  pair: fixturePair({ marketCap: 80_000, fdv: 80_000, liquidityUsd: 20_000, buys5m: 160, sells5m: 60,
+    priceChange5m: 8, volume5m: 15_000, observedAtMs: Date.now(),
+    pairCreatedAt: new Date(Date.now() - 60 * 60_000) }),
+  marketIntelligence: { ...intelligence, recentObservationSpanMinutes: 3 },
+  setupType: "MARKET_BREAKOUT", risk, suggestedPositionUsd: 20
+} as unknown as BuySignalEvaluation);
+assert(!compressedV8.passed && compressedV8.pendingReasons.includes("needs_minimum_confirmation_span"),
+  "V8 must not treat four observations compressed into three minutes as persistent confirmation.");
 assert(evaluate(80_000, 8_000).decisionSchemaVersion === V8_DECISION_SCHEMA_VERSION, "V8 must have a clean schema identity.");
 const crashInput = { pair: fixturePair({ marketCap: 80_000, fdv: 80_000, liquidityUsd: 8_000,
   buys5m: 28, sells5m: 10, volume5m: 15_000, priceChange5m: -13, observedAtMs: Date.now(),

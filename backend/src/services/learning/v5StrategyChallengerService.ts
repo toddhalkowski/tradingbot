@@ -23,6 +23,7 @@ import { onChainOwnershipRiskService } from "../buyStrategy/onChainOwnershipRisk
 import { selectV7AdaptiveExitPlan, V7_EXIT_POLICY_SCHEMA_VERSION, V7_EXIT_TEMPLATE_VALUES } from "../paperTrading/v7AdaptiveExitPlanService.js";
 const MIN_COMPARABLE_TRADES = 25;
 const MIN_COMPARABLE_TRADES_PER_REGIME = 10;
+const V7_MIN_CONFIRMATION_SPAN_MINUTES = 8;
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -246,6 +247,8 @@ export function evaluateAdaptiveBreakoutV5(input: {
 
   const availability = {
     fourSnapshots: recentWindowSampleCount >= 4,
+    timeDistinctConfirmation: recentWindowSampleCount >= 4 &&
+      (intelligence.recentObservationSpanMinutes ?? 0) >= V7_MIN_CONFIRMATION_SPAN_MINUTES,
     liquidityTrend: recentLiquidityChange !== null,
     volumeTrend: recentVolumeRetention !== null && intelligence.volumeAcceleration !== null,
     pressureTrend: intelligence.buyPressureChange !== null,
@@ -257,6 +260,7 @@ export function evaluateAdaptiveBreakoutV5(input: {
     baselineLiquidity: (pair.liquidityUsd ?? 0) >= 10_000,
     baselinePairAge: pairAgeMinutes !== null && pairAgeMinutes >= 15 && pairAgeMinutes <= 24 * 60,
     baselineTransactions: pair.buys5m + pair.sells5m >= 10,
+    timeDistinctConfirmation: availability.timeDistinctConfirmation,
     breakoutOnly: setupType === "MARKET_BREAKOUT" || (
       recentBreakouts >= 3 && pair.priceChange5m >= 2 && pair.priceChange5m <= 12
     ),
@@ -299,6 +303,7 @@ export function evaluateAdaptiveBreakoutV5(input: {
   };
   const pendingReasons = [
     !availability.fourSnapshots ? "awaitingFourSnapshots" : null,
+    availability.fourSnapshots && !availability.timeDistinctConfirmation ? "awaitingMinimumConfirmationSpan" : null,
     !availability.liquidityTrend ? "liquidityTrendUnavailable" : null,
     !availability.volumeTrend ? "volumeTrendUnavailable" : null,
     !availability.pressureTrend ? "pressureTrendUnavailable" : null,
@@ -334,6 +339,8 @@ export function evaluateAdaptiveBreakoutV5(input: {
       sampleCount: recentWindowSampleCount,
       observations: intelligence.recentObservations ?? [],
       observationSpanMinutes: intelligence.recentObservationSpanMinutes ?? null,
+      minimumRequiredSpanMinutes: V7_MIN_CONFIRMATION_SPAN_MINUTES,
+      timeDistinctConfirmation: availability.timeDistinctConfirmation,
       latestObservationAgeSeconds: intelligence.latestObservationAgeSeconds ?? null,
       currentDexPriceChange5m: pair.priceChange5m,
       breakoutObservations: recentBreakouts,

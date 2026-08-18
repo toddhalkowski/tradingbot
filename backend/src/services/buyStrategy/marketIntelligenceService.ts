@@ -39,6 +39,8 @@ export type MarketIntelligence = {
   distanceFromRecentHighPercent?: number | null;
   recentObservations?: MarketObservation[];
   recentObservationSpanMinutes?: number | null;
+  confirmationObservationCount?: number;
+  confirmationSpanMinutes?: number | null;
   latestObservationAgeSeconds?: number | null;
   confirmationWindowMinutes?: number;
   fullWindowMaxLiquidityDrawdownPercent?: number | null;
@@ -76,7 +78,12 @@ const persistedRegimeByToken = new Map<string, {
   memeMarketRegime: MarketIntelligence["memeMarketRegime"];
 }>();
 const MAX_HISTORY_AGE_MS = 45 * 60_000;
-const MIN_OBSERVATION_SPACING_MS = 20_000;
+// Strategy workers can evaluate the same token more than once inside a discovery
+// pass. Those evaluations are useful for refreshing the current quote, but they
+// are not independent confirmation evidence. Keep one observation per two-minute
+// window; persisted snapshots have the stricter three-minute dedupe as a second
+// line of defence.
+const MIN_OBSERVATION_SPACING_MS = 2 * 60_000;
 
 export function hydrateMarketIntelligenceHistory(tokenAddress: string, persisted: Array<{
   observedAt: Date;
@@ -167,7 +174,11 @@ export function observeMarketIntelligence(
   const last = previousHistory.at(-1);
   const history = !last || now - last.observedAt >= MIN_OBSERVATION_SPACING_MS
     ? [...previousHistory, observation].slice(-20)
-    : [...previousHistory.slice(0, -1), observation];
+    // Refresh the values inside the current observation window without moving
+    // its opening timestamp forward. Moving the timestamp on every 90-second
+    // evaluation would prevent a busy token from ever accumulating a second
+    // independent window.
+    : [...previousHistory.slice(0, -1), { ...observation, observedAt: last.observedAt }];
   historyByToken.set(key, history);
   latestByToken.set(key, observation);
 
@@ -186,8 +197,11 @@ export function observeMarketIntelligence(
     item.volume5m >= Math.max(1_000, peakRecentVolume * 0.45)
   ).length;
   const recentWindow = history.slice(-4);
-  const confirmationWindowMinutes = 20;
-  const confirmationWindow = history.filter((item) => now - item.observedAt <= confirmationWindowMinutes * 60_000);
+  const confirmationWindowDurationMinutes = 20;
+  const confirmationWindow = history.filter((item) => now - item.observedAt <= confirmationWindowDurationMinutes * 60_000);
+  const confirmationSpanMinutes = confirmationWindow.length >= 2
+    ? (confirmationWindow.at(-1)!.observedAt - confirmationWindow[0].observedAt) / 60_000
+    : null;
   const recentObservationSpanMinutes = recentWindow.length >= 2
     ? (recentWindow.at(-1)!.observedAt - recentWindow[0].observedAt) / 60_000
     : null;
@@ -336,7 +350,9 @@ export function observeMarketIntelligence(
     recentObservations: recentWindow.map((item) => ({ ...item })),
     recentObservationSpanMinutes,
     latestObservationAgeSeconds,
-    confirmationWindowMinutes,
+    confirmationObservationCount: confirmationWindow.length,
+    confirmationSpanMinutes,
+    confirmationWindowMinutes: confirmationWindowDurationMinutes,
     fullWindowMaxLiquidityDrawdownPercent,
     fullWindowWorstPriceChange5m,
     fullWindowPriceRangePercent,

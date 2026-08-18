@@ -202,8 +202,12 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
           : MIN_POSITION_USD;
   const execution = estimateV8Execution(input, desiredPositionUsd);
   const constructiveStages: V8LaunchStage[] = ["BONDING_CURVE_EXPANSION", "GRADUATING", "POST_GRADUATION_BREAKOUT", "HEALTHY_EARLY_TREND"];
+  const minimumConfirmationSpanMinutes = 6;
+  const timeDistinctConfirmation = (intel.recentWindowSampleCount ?? 0) >= 4 &&
+    (intel.recentObservationSpanMinutes ?? 0) >= minimumConfirmationSpanMinutes;
   const checks = {
     fourSnapshots: (intel.recentWindowSampleCount ?? 0) >= 4,
+    timeDistinctConfirmation,
     ageKnownAndTradable: ageMinutes !== null && ageMinutes >= 15 && ageMinutes <= 720,
     marketCapBand: marketCap >= MIN_MARKET_CAP_USD && marketCap <= MAX_MARKET_CAP_USD,
     relativeLiquidity: ratio >= MIN_LIQUIDITY_TO_MARKET_CAP,
@@ -230,12 +234,14 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
   const failed = Object.entries(checks).filter(([, passed]) => !passed).map(([key]) => key);
   const pendingReasons = [
     (intel.recentWindowSampleCount ?? 0) < 4 ? "needs_four_distinct_market_snapshots" : null,
+    (intel.recentWindowSampleCount ?? 0) >= 4 && !timeDistinctConfirmation
+      ? "needs_minimum_confirmation_span" : null,
     ageMinutes !== null && ageMinutes < 15 ? "minimum_launch_observation_period" : null,
     intel.recentLiquidityChangePercent === null ? "needs_liquidity_trend" : null,
     intel.recentVolumeRetentionRatio === null ? "needs_volume_trend" : null
   ].filter((value): value is string => Boolean(value));
   const hardFailures = failed.filter((name) => ![
-    "fourSnapshots", "ageKnownAndTradable", "liquidityStable", "volumeNotExhausted"
+    "fourSnapshots", "timeDistinctConfirmation", "ageKnownAndTradable", "liquidityStable", "volumeNotExhausted"
   ].includes(name) || pendingReasons.length === 0);
   const evaluationStatus = pendingReasons.length && hardFailures.length === 0 ? "PENDING_CONFIRMATION" : failed.length ? "REJECTED" : "WOULD_BUY";
   return {
@@ -261,7 +267,10 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
       fullWindowWorstPriceChange5m: intel.fullWindowWorstPriceChange5m ?? null,
       fullWindowPriceRangePercent: intel.fullWindowPriceRangePercent ?? null,
       fullWindowRecoveryFromLowPercent: intel.fullWindowRecoveryFromLowPercent ?? null,
-      minutesSinceLastCrash: intel.minutesSinceLastCrash ?? null },
+      minutesSinceLastCrash: intel.minutesSinceLastCrash ?? null,
+      confirmationObservationCount: intel.confirmationObservationCount ?? 0,
+      confirmationSpanMinutes: intel.recentObservationSpanMinutes ?? null,
+      minimumConfirmationSpanMinutes },
     entryProfile: { selected: selectedProfile, complete: selectedCompleteProfile !== null,
       exploratory: exceptionalNearMatch, closestProfile: closestProfile[0], closestProfileMisses: closestProfile[1],
       profiles: Object.fromEntries(Object.entries(profileMisses).map(([name, misses]) =>

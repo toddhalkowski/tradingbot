@@ -21,6 +21,9 @@ const intelligence: MarketIntelligence = {
   positiveBuyPressureObservations: 4,
   breakoutPersistenceObservations: 4,
   recentWindowSampleCount: 4,
+  recentObservationSpanMinutes: 9,
+  confirmationObservationCount: 4,
+  confirmationSpanMinutes: 9,
   recentBreakoutObservations: 4,
   recentPositiveBuyPressureObservations: 4,
   recentLiquidityChangePercent: 3,
@@ -134,6 +137,16 @@ const qualified = evaluateAdaptiveBreakoutV5({
 });
 assert(qualified.passed, "A persistent, non-exhausted breakout should pass V5 without requiring Helius data.");
 assert(qualified.policyNotes.realTradingEnabled === false, "V5 must remain paper-only.");
+const compressedConfirmation = evaluateAdaptiveBreakoutV5({
+  pair,
+  intelligence: { ...intelligence, recentObservationSpanMinutes: 3 },
+  setupType: "MARKET_BREAKOUT",
+  risk: safeRisk as never,
+  requestedPositionUsd: 20
+});
+assert(!compressedConfirmation.passed &&
+  compressedConfirmation.pendingReasons.includes("awaitingMinimumConfirmationSpan"),
+"V7 must not treat four observations compressed into three minutes as persistent confirmation.");
 
 assert(evaluateAdaptiveBreakoutV5({
   pair,
