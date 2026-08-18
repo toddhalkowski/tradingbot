@@ -12,6 +12,7 @@ import { paperTradeMetricsService } from "./paperTradeMetricsService.js";
 import { assertPaperTradingOnly } from "./paperTradingGuard.js";
 import { tokenEnrichmentService } from "../tokenEnrichmentService.js";
 import { positionMarketTimelineRepository } from "../../db/repositories/positionMarketTimelineRepository.js";
+import { env } from "../../config/env.js";
 
 export const paperTradingService = {
   async status() {
@@ -27,6 +28,8 @@ export const paperTradingService = {
     const readinessTarget = config.readinessCompletedTrades;
     return {
       enabled: config.enabled,
+      v3PaperEntriesEnabled: env.enableV3PaperEntries,
+      v3Status: env.enableV3PaperEntries ? "ACTIVE" : "RETIRED_CONTROL",
       realTradingEnabled: config.realTradingEnabled,
       paperAutoBuyEnabled: config.autoBuyEnabled,
       paperAutoSellEnabled: config.autoSellEnabled,

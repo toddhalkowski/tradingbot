@@ -35,6 +35,7 @@ import { calculatePaperPositionUsd } from "../buyStrategy/positionSizingService.
 import { positionMarketTimelineRepository } from "../../db/repositories/positionMarketTimelineRepository.js";
 import { strategyRuntimeConfigService } from "../learning/strategyRuntimeConfigService.js";
 import { createSellPlanFromPersistedExecutionPlan } from "../buyStrategy/buySellPlanService.js";
+import { env } from "../../config/env.js";
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -75,6 +76,21 @@ export const paperBuyExecutionService = {
     const strategyConfigVersion = options.strategyConfigVersion ?? await strategyConfigVersionService.active();
     const lane = options.lane ?? "V3";
     logger.info("[PAPER_BUY_SIGNAL_RECEIVED]", { buySignalId, recommendation: signal.recommendation, tokenAddress: signal.tokenAddress });
+
+    // Defense in depth: V3 can no longer execute even if an old queued signal,
+    // manual endpoint, or future code path reaches the shared execution service.
+    // Challenger lanes pass an explicit V5/V8 lane and remain unaffected.
+    if (lane === "V3" && !env.enableV3PaperEntries) {
+      await buySignalRepository.updatePaperTradeStatus({
+        id: signal.id,
+        status: "PAPER_STRATEGY_RETIRED"
+      });
+      return {
+        status: "skipped",
+        reason: "V3 is retired as a historical control; new V3 paper entries are disabled.",
+        signal
+      };
+    }
 
     if (signal.paperTradeStatus === "PAPER_BOUGHT") {
       return { status: "skipped", reason: "Buy signal already paper bought.", signal };

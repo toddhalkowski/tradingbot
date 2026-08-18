@@ -97,6 +97,9 @@ export const env = {
   enableRealAutoSell: process.env.ENABLE_REAL_AUTO_SELL === "true",
   requireRealTradingConfirmation: process.env.REQUIRE_REAL_TRADING_CONFIRMATION !== "false",
   enablePaperBuy: process.env.ENABLE_PAPER_BUY !== "false",
+  // V3 is retained as an immutable research control, but new entries are
+  // disabled by default. V5/V7 and V8 use independent execution lanes.
+  enableV3PaperEntries: process.env.ENABLE_V3_PAPER_ENTRIES === "true",
   enablePaperTrading: process.env.ENABLE_PAPER_TRADING !== "false",
   enablePaperAutoBuy: process.env.ENABLE_PAPER_AUTO_BUY !== "false",
   enablePaperAutoSell: process.env.ENABLE_PAPER_AUTO_SELL !== "false",

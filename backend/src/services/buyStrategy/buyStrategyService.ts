@@ -391,7 +391,12 @@ export const buyStrategyService = {
     }
 
     const paperTradeStatus = evaluation.status === "rejected"
-      ? "PAPER_REJECTED" : paperEligible ? "AWAITING_PAPER_EVALUATION" : "PAPER_NOT_ELIGIBLE";
+      ? "PAPER_REJECTED"
+      : paperEligible && !env.enableV3PaperEntries
+        ? "PAPER_STRATEGY_RETIRED"
+        : paperEligible
+          ? "AWAITING_PAPER_EVALUATION"
+          : "PAPER_NOT_ELIGIBLE";
     const storedSignal = await buySignalRepository.create(
       { ...evaluation, status: evaluation.status === "rejected" ? "rejected" : "stored" },
       { paperTradeStatus }
@@ -439,12 +444,17 @@ export const buyStrategyService = {
         });
       });
     }
-    if (config.paperBuyEnabled && storedSignal.priceUsd && paperEligible) {
+    if (config.paperBuyEnabled && env.enableV3PaperEntries && storedSignal.priceUsd && paperEligible) {
       paperTrade = await paperTradingService.processBuySignal(storedSignal.id).catch((error) => ({
         status: "error",
         error: error instanceof Error ? error.message : "Paper buy failed."
       }));
       logger.info("[BUY_SIGNAL_PAPER_TRADE_CREATED]", { buySignalId: storedSignal.id, tokenAddress: storedSignal.tokenAddress });
+    } else if (paperEligible && !env.enableV3PaperEntries) {
+      paperTrade = {
+        status: "skipped",
+        reason: "V3 is retired as a historical control; new V3 paper entries are disabled."
+      };
     }
 
     return { ...evaluation, storedSignal, paperTrade };
