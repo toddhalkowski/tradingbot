@@ -304,10 +304,14 @@ export const buyStrategyService = {
       pair.volume5m >= config.minVolume5mUsd * 0.5 &&
       pair.buys5m + pair.sells5m >= Math.max(5, Math.floor(config.min5mTxns / 2));
     const v8MarketCap = pair.marketCap ?? pair.fdv ?? 0;
-    const v8WarmupSnapshotWorthy = evaluation.pairAgeMinutes !== null && evaluation.pairAgeMinutes <= 24 * 60 &&
-      v8MarketCap >= 40_000 && v8MarketCap <= 100_000 &&
-      (pair.liquidityUsd ?? 0) >= v8MarketCap * 0.10 &&
-      pair.volume5m >= config.minVolume5mUsd * 0.5 &&
+    // Build V8's four-observation confirmation while an active launch is
+    // approaching the executable band. Waiting until $40k to begin recording
+    // caused otherwise valid launches to pass through the band before they
+    // could become four-snapshot ready.
+    const v8WarmupSnapshotWorthy = evaluation.pairAgeMinutes !== null && evaluation.pairAgeMinutes <= 12 * 60 &&
+      v8MarketCap >= 15_000 && v8MarketCap <= 100_000 &&
+      (pair.liquidityUsd ?? 0) >= Math.max(5_000, v8MarketCap * 0.10) &&
+      pair.volume5m >= Math.max(250, config.minVolume5mUsd * 0.25) &&
       pair.buys5m + pair.sells5m >= Math.max(5, Math.floor(config.min5mTxns / 2));
     const snapshotWorthy =
       (pair.liquidityUsd ?? 0) >= config.minLiquidityUsd &&

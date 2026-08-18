@@ -9,8 +9,8 @@ import { paperAccountService } from "../paperTrading/paperAccountService.js";
 import { paperBuyExecutionService } from "../paperTrading/paperBuyExecutionService.js";
 import { selectV8EarlyExitPlan, V8_EXIT_POLICY_SCHEMA_VERSION, V8_EXIT_TEMPLATE_VALUES } from "../paperTrading/v8EarlyExitPlanService.js";
 
-export const V8_RELEASE_KEY = "v8-balanced-independent-profiles-paper-v6";
-export const V8_DECISION_SCHEMA_VERSION = "v8-balanced-independent-profiles-v6";
+export const V8_RELEASE_KEY = "v8-quality-recovery-paper-v1";
+export const V8_DECISION_SCHEMA_VERSION = "v8-quality-recovery-v1";
 export const V8_PAPER_ACCOUNT_NAME = "V8 Optimized Paper Account";
 const MIN_MARKET_CAP_USD = 40_000;
 const MAX_MARKET_CAP_USD = 100_000;
@@ -33,7 +33,7 @@ async function ensureConfig() {
   const active = await strategyConfigVersionRepository.ensureActiveDefault();
   return strategyConfigVersionRepository.createDraft({
     name: "V8 Low-Cap Challenger",
-    description: "Prospective V8 with three independent, measurable entry profiles plus tightly bounded $5 exploratory near-matches.",
+    description: "Prospective V8 quality-recovery cohort with early warm-up coverage and evidence-calibrated momentum profiles.",
     configJson: {
       releaseKey: V8_RELEASE_KEY,
       decisionSchemaVersion: V8_DECISION_SCHEMA_VERSION,
@@ -49,6 +49,8 @@ async function ensureConfig() {
         minimumSnapshots: 4,
         constructiveLaunchStagesOnly: true,
         entryProfiles: ["ORGANIC_EXPANSION", "STEADY_PRESSURE", "CONTROLLED_ACCELERATION"],
+        organicAndAccelerationMinimumBuyPressure: 0.70,
+        organicMaximumPriceAcceleration: 12,
         exploratoryNearMatch: { enabled: true, maximumMissedProfileConditions: 1, fixedPositionUsd: 5,
           safetyGatesMayBeBypassed: false },
         fullWindowWorstFiveMinutePercent: -10,
@@ -82,7 +84,7 @@ async function ensureConfig() {
     },
     source: "operator_shadow",
     createdFromVersionId: active.id,
-    createdReason: "Replaced the zero-acceptance overfit V8-v5 profiles after 1,190 prospective evaluations and 164 unique tokens produced no trades.",
+    createdReason: "Separated the quality-recovery cohort after V8-v6 lost $10.23 across 16 completed trades; weak/high-acceleration expansion entries produced the clearest avoidable losses.",
     status: "SHADOW_TESTING"
   });
 }
@@ -141,7 +143,8 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
       broadTransactions: transactionCount >= 120,
       liquidityGrowing: (intel.recentLiquidityChangePercent ?? -100) >= 3,
       volumeSustained: (intel.recentVolumeRetentionRatio ?? 0) >= 0.75,
-      pressurePositive: intel.buyPressure >= 0.58,
+      strongBuyPressure: intel.buyPressure >= 0.70,
+      accelerationControlled: (intel.priceAcceleration ?? -100) >= -4 && (intel.priceAcceleration ?? 100) <= 12,
       pressureObservedTwice: positivePressureObservations >= 2,
       cleanConfirmationWindow: worstFiveMinute >= -10
     },
@@ -160,7 +163,7 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
       meaningfulVolumeToLiquidity: volumeToLiquidity >= 0.20,
       meaningfulVolumeToMarketCap: volumeToMarketCap >= 0.05,
       broadTransactions: transactionCount >= 100,
-      pressurePositive: intel.buyPressure >= 0.58,
+      strongBuyPressure: intel.buyPressure >= 0.70,
       liquidityGrowing: (intel.recentLiquidityChangePercent ?? -100) >= 2,
       volumeSustained: (intel.recentVolumeRetentionRatio ?? 0) >= 0.75,
       accelerationPositiveButControlled: (intel.priceAcceleration ?? -100) >= 0 && (intel.priceAcceleration ?? 100) <= 15,
@@ -177,10 +180,15 @@ export function evaluateV8EarlyMeme(input: BuySignalEvaluation) {
   const selectedCompleteProfile = organicExpansion ? "ORGANIC_EXPANSION" : steadyPressure ? "STEADY_PRESSURE"
     : controlledAcceleration ? "CONTROLLED_ACCELERATION" : null;
   const closestProfile = Object.entries(profileMisses).sort((left, right) => left[1].length - right[1].length)[0];
+  const exploratoryEligibleMisses = new Set([
+    "volumeSustained", "meaningfulVolumeToLiquidity", "meaningfulVolumeToMarketCap",
+    "broadTransactions", "liquidityGrowing", "activeButNotExhausted"
+  ]);
   const exceptionalNearMatch = selectedCompleteProfile === null && closestProfile[1].length === 1 &&
+    exploratoryEligibleMisses.has(closestProfile[1][0]) &&
     marketCap >= MIN_MARKET_CAP_USD && marketCap <= MAX_MARKET_CAP_USD && liquidityUsd >= 18_000 &&
     transactionCount >= 150 && volumeToLiquidity >= 0.25 && volumeToMarketCap >= 0.06 &&
-    intel.buyPressure >= 0.58 && positivePressureObservations >= 2 &&
+    intel.buyPressure >= 0.70 && positivePressureObservations >= 2 &&
     (intel.recentLiquidityChangePercent ?? -100) >= 0 && (intel.recentVolumeRetentionRatio ?? 0) >= 0.70 &&
     worstFiveMinute >= -10;
   const selectedProfile = selectedCompleteProfile ?? (exceptionalNearMatch ? "EXPLORATORY_NEAR_MATCH" : "NONE");

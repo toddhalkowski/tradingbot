@@ -13,7 +13,7 @@ const intelligence = {
   breakoutPersistenceObservations: 4, recentWindowSampleCount: 4, recentBreakoutObservations: 4,
   recentPositiveBuyPressureObservations: 4, recentLiquidityChangePercent: 3,
   recentVolumeRetentionRatio: 0.95, recentPriceChangePercent: 6, distanceFromRecentHighPercent: -2,
-  priceAcceleration: 0.8, recentLiquidityChangePercent: 15, liquidityChangePercent: 15, buyPressure: 0.68, impliedAverageTradeUsd: 110,
+  priceAcceleration: 0.8, recentLiquidityChangePercent: 15, liquidityChangePercent: 15, buyPressure: 0.72, impliedAverageTradeUsd: 110,
   flowQuality: "healthy", marketBreadth: "risk_on", solRegime: "RISK_ON", solPriceChange5m: 1,
   solPriceChange1h: 2, memeMarketRegime: "RISK_ON", actualUniqueParticipants5m: null,
   trackedUniqueBuyers15m: 0, trackedUniqueSellers15m: 0, holderChange: null, holderFlow: "UNKNOWN",
@@ -59,11 +59,18 @@ const controlledInput = { ...weakActivityInput,
   marketIntelligence: { ...intelligence, buyPressure: 0.60, recentLiquidityChangePercent: 2.5,
     recentVolumeRetentionRatio: 0.80, priceAcceleration: 8 }
 } as unknown as BuySignalEvaluation;
-const controlled = evaluateV8EarlyMeme(controlledInput);
-assert(controlled.passed && controlled.entryProfile.selected === "CONTROLLED_ACCELERATION",
-  "Controlled acceleration must qualify independently without satisfying the organic or steady profile.");
+const weakControlled = evaluateV8EarlyMeme(controlledInput);
+assert(!weakControlled.passed,
+  "V8 must reject weak-pressure acceleration that matched the losing V8-v6 cohort.");
+const strongControlledInput = { ...controlledInput,
+  marketIntelligence: { ...controlledInput.marketIntelligence, buyPressure: 0.74 }
+} as unknown as BuySignalEvaluation;
+const controlled = evaluateV8EarlyMeme(strongControlledInput);
+assert(controlled.passed && controlled.entryProfile.profiles.CONTROLLED_ACCELERATION.passed,
+  "Controlled acceleration must qualify independently when pressure is strong.");
 const exploratoryInput = { ...controlledInput,
-  marketIntelligence: { ...controlledInput.marketIntelligence, priceAcceleration: 16 }
+  pair: { ...controlledInput.pair, volume5m: 10_000 },
+  marketIntelligence: { ...controlledInput.marketIntelligence, buyPressure: 0.74, recentVolumeRetentionRatio: 0.72 }
 } as unknown as BuySignalEvaluation;
 const exploratory = evaluateV8EarlyMeme(exploratoryInput);
 assert(exploratory.passed && exploratory.entryProfile.selected === "EXPLORATORY_NEAR_MATCH" &&
