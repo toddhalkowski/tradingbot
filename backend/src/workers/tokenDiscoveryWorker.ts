@@ -135,11 +135,11 @@ export function isV8WarmupProspect(pair: NormalizedDexPair) {
   const liquidity = pair.liquidityUsd ?? 0;
   const transactions = pair.buys5m + pair.sells5m;
   const age = ageMinutes(pair);
-  return age !== null && age >= 15 && age <= 12 * 60 &&
-    marketCap >= 15_000 && marketCap <= 100_000 &&
-    liquidity >= Math.max(5_000, marketCap * 0.10) &&
-    pair.volume5m >= Math.max(250, env.minVolume5mUsd * 0.25) &&
-    transactions >= Math.max(5, Math.floor(env.min5mTxns / 2)) &&
+  return age !== null && age >= 5 && age <= 12 * 60 &&
+    marketCap >= 10_000 && marketCap <= 100_000 &&
+    liquidity >= Math.max(3_000, marketCap * 0.08) &&
+    pair.volume5m >= Math.max(500, env.minVolume5mUsd * 0.5) &&
+    transactions >= Math.max(8, Math.floor(env.min5mTxns * 0.8)) &&
     pair.priceChange5m > -12 && pair.priceChange5m <= 80;
 }
 
@@ -302,6 +302,30 @@ export function historicallyRepetitiveAndUnproductive(stats: SourcePerformance |
   return observationsPerUniqueToken >= 10 &&
     uniqueQualifiedYield < 0.02 &&
     qualifiedObservationYield < 0.02;
+}
+
+export function sourceCooldownEligible(stats: SourcePerformance | undefined) {
+  if (!stats || stats.uniqueObserved < 20) return true;
+  // Novelty and quality are separate. A productive feed may legitimately
+  // refresh known candidates and must not be silenced merely because the same
+  // addresses remain active. Only feeds with weak historical qualification
+  // yield are eligible for repetition cooldowns.
+  return stats.uniqueQualified / Math.max(stats.uniqueObserved, 1) < 0.05;
+}
+
+export function prioritizeRecoveryEvents(
+  events: DexDiscoveryEvent[],
+  existingAddresses: ReadonlySet<string>
+) {
+  return [...events].sort((a, b) => {
+    const aExisting = existingAddresses.has(a.tokenAddress.toLowerCase());
+    const bExisting = existingAddresses.has(b.tokenAddress.toLowerCase());
+    // Within recovery, unseen addresses receive the first opportunity in each
+    // source lane. Source quality remains the second ordering criterion, so a
+    // rotating experimental lane cannot crowd out productive proven feeds.
+    return Number(aExisting) - Number(bExisting) ||
+      recoverySourcePriority(b.sources, bExisting) - recoverySourcePriority(a.sources, aExisting);
+  });
 }
 
 function discoveryLane(event: DexDiscoveryEvent): DiscoveryLane {
@@ -523,20 +547,14 @@ async function runDiscoveryPass() {
     const existingByAddress = new Map(existing.map((token) => [token.tokenAddress.toLowerCase(), token]));
     const recentlyEvaluatedAddresses = new Set(recentlyEvaluated.map((row) => row.tokenAddress.toLowerCase()));
     const enrichmentEligibleEvents = excludeRecentlyEvaluatedEvents(events, recentlyEvaluatedAddresses);
-    const prioritizedEvents = [...enrichmentEligibleEvents].sort((a, b) => {
-      const aExisting = existingByAddress.get(a.tokenAddress.toLowerCase());
-      const bExisting = existingByAddress.get(b.tokenAddress.toLowerCase());
-      const aNew = aExisting ? 0 : 1;
-      const bNew = bExisting ? 0 : 1;
-      if (recoveryMode) {
-        // In recovery, productive boosted feeds receive the first capacity,
-        // while novelty remains the tie-breaker. The recent-address exclusion
-        // above prevents this from becoming repeated enrichment every pass.
-        return recoverySourcePriority(b.sources, Boolean(bExisting)) - recoverySourcePriority(a.sources, Boolean(aExisting)) ||
-          bNew - aNew;
-      }
-      return bNew - aNew || sourcePriority(b.sources) - sourcePriority(a.sources);
-    });
+    const existingAddressSet = new Set(existingByAddress.keys());
+    const prioritizedEvents = recoveryMode
+      ? prioritizeRecoveryEvents(enrichmentEligibleEvents, existingAddressSet)
+      : [...enrichmentEligibleEvents].sort((a, b) =>
+          Number(existingAddressSet.has(a.tokenAddress.toLowerCase())) -
+            Number(existingAddressSet.has(b.tokenAddress.toLowerCase())) ||
+          sourcePriority(b.sources) - sourcePriority(a.sources)
+        );
     const enrichmentLimit = recoveryMode ? RECOVERY_ENRICHMENT_LIMIT : DISCOVERY_ENRICHMENT_LIMIT;
     const laneSelection = selectByLane(prioritizedEvents, enrichmentLimit, narrative.limit);
     const selectedEvents = laneSelection.selected;
@@ -696,7 +714,8 @@ async function runDiscoveryPass() {
       observed: addresses.size,
       newQualified: sourcePassStats.get(source)?.uniqueQualified.size ?? 0,
       existingResults: Array.from(addresses).filter((address) => existingByAddress.has(address)).length,
-      historicallyRepetitiveAndUnproductive: historicallyRepetitiveAndUnproductive(sourcePerformance.get(source))
+      historicallyRepetitiveAndUnproductive: historicallyRepetitiveAndUnproductive(sourcePerformance.get(source)),
+      cooldownEligible: sourceCooldownEligible(sourcePerformance.get(source))
     }))).catch((error) => logger.warn("[DISCOVERY_SOURCE_HEALTH_PERSIST_FAILED]", {
       error: error instanceof Error ? error.message : "Unknown source-health error"
     }));

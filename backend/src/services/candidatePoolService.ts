@@ -30,6 +30,8 @@ const marketQualifiedSql = `
 const v8QualifiedSql = `
   COALESCE(pair.market_cap, pair.fdv, 0) BETWEEN 40000 AND 100000
   AND COALESCE(pair.liquidity_usd, 0) >= COALESCE(pair.market_cap, pair.fdv, 0) * 0.10
+  AND COALESCE(pair.volume_5m, 0) >= 500
+  AND COALESCE(pair.buys_5m, 0) + COALESCE(pair.sells_5m, 0) >= 8
 `;
 
 export const candidatePoolService = {

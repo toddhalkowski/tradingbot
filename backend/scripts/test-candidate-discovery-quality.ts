@@ -4,7 +4,9 @@ import {
   historicallyRepetitiveAndUnproductive,
   isV5DiscoveryProspect,
   isV8WarmupProspect,
+  prioritizeRecoveryEvents,
   selectByLane,
+  sourceCooldownEligible,
   sourcePriorityForStats
 } from "../src/workers/tokenDiscoveryWorker.js";
 import type { DexDiscoveryEvent } from "../src/integrations/dexScreener/dexScreenerTypes.js";
@@ -31,6 +33,9 @@ assert.equal(isV8WarmupProspect({ ...v5Prospect, marketCap: 25_000, liquidityUsd
   "V8 discovery should warm an active coin approaching the executable $40k floor");
 assert.equal(isV8WarmupProspect({ ...v5Prospect, marketCap: 4_000, liquidityUsd: 3_000, volume5m: 0 }), false,
   "inactive microcaps must not consume V8 warm-up capacity");
+assert.equal(isV8WarmupProspect({ ...v5Prospect, pairCreatedAt: new Date(Date.now() - 8 * 60_000),
+  marketCap: 12_000, liquidityUsd: 3_000, volume5m: 600, buys5m: 7, sells5m: 2 }), true,
+"a credible early launch approaching V8's band should be observed without becoming trade-eligible");
 
 const inflatedHistoricalSource = sourcePriorityForStats({
   observed: 4_199,
@@ -58,6 +63,12 @@ assert.equal(historicallyRepetitiveAndUnproductive({
   uniqueQualified: 48,
   cooldownUntil: null
 }), false, "a repetitive source with meaningful qualified yield must remain available");
+assert.equal(sourceCooldownEligible({ observed: 1_000, uniqueObserved: 100, fresh: 100,
+  qualified: 300, uniqueQualified: 20, cooldownUntil: new Date() }), false,
+"a historically productive source must not be cooled merely for refreshing known candidates");
+assert.equal(sourceCooldownEligible({ observed: 1_000, uniqueObserved: 100, fresh: 20,
+  qualified: 0, uniqueQualified: 0, cooldownUntil: null }), true,
+"a historically unproductive source must remain eligible for exponential cooldown");
 
 function event(index: number, source: string): DexDiscoveryEvent {
   return {
@@ -94,7 +105,13 @@ const evaluationRotation = excludeRecentlyEvaluatedEvents(events.slice(0, 3), ne
   events[0].tokenAddress.toLowerCase(), events[2].tokenAddress.toLowerCase()
 ]));
 assert.deepEqual(evaluationRotation.map((row) => row.tokenAddress), [events[1].tokenAddress],
-  "recently evaluated addresses must rotate out before enrichment capacity is assigned");
+"recently evaluated addresses must rotate out before enrichment capacity is assigned");
+
+const recoveryOrdering = prioritizeRecoveryEvents([
+  event(1, "boosted_top"), event(2, "boosted_top"), event(3, "boosted_top")
+], new Set(["token-boosted_top-1", "token-boosted_top-2"]));
+assert.equal(recoveryOrdering[0].tokenAddress, "token-boosted_top-3",
+  "an unseen address must receive enrichment before already-known addresses from the same productive lane");
 
 const scarceProvenEvents = [
   ...Array.from({ length: 41 }, (_, index) => event(index, "profile_latest")),

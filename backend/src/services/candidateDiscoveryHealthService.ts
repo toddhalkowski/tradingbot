@@ -123,9 +123,10 @@ export const candidateDiscoveryHealthService = {
     newQualified: number;
     existingResults: number;
     historicallyRepetitiveAndUnproductive: boolean;
+    cooldownEligible: boolean;
   }>) {
     for (const row of rows) {
-      const unproductive = row.observed > 0 && row.newQualified === 0 &&
+      const unproductive = row.cooldownEligible && row.observed > 0 && row.newQualified === 0 &&
         ((row.observed >= 10 && row.existingResults / row.observed >= 0.8) ||
           row.historicallyRepetitiveAndUnproductive);
       await prisma.$executeRaw`

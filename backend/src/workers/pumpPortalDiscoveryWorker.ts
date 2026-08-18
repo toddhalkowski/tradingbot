@@ -46,10 +46,10 @@ export function isPumpPortalV8Warmup(input: {
   transactions5m: number;
   ageMinutes: number | null;
 }) {
-  return input.ageMinutes !== null && input.ageMinutes >= 15 && input.ageMinutes <= 720 &&
-    input.marketCap >= 15_000 && input.marketCap <= 100_000 &&
-    input.liquidity >= Math.max(5_000, input.marketCap * 0.10) &&
-    input.volume5m >= 250 && input.transactions5m >= 5;
+  return input.ageMinutes !== null && input.ageMinutes >= 5 && input.ageMinutes <= 720 &&
+    input.marketCap >= 10_000 && input.marketCap <= 100_000 &&
+    input.liquidity >= Math.max(3_000, input.marketCap * 0.08) &&
+    input.volume5m >= 500 && input.transactions5m >= 8;
 }
 
 function shouldSampleNewToken() {
